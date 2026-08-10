@@ -1,0 +1,7 @@
+# Language declaration for anvilco/marketing-site. Identity only: the SDK is not
+# shipped yet, so there is no `supported` flag (it stays coming-soon until
+# customers can use it) and no products/examples until the SDK implements them.
+languages:
+  - key: java
+    label: Java
+    slug: java
