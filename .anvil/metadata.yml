@@ -1,3 +1,4 @@
 languages:
   - key: java
     label: Java
+    extension: java
