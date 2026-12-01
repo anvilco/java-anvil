@@ -1,0 +1,276 @@
+plugins {
+  id 'java-library'
+  id 'maven-publish'
+  id 'signing'
+  id 'checkstyle'
+  id 'jacoco'
+}
+
+group = 'com.useanvil'
+description = 'Java client for the Anvil API: PDF filling, PDF generation and e-signatures'
+
+// The version comes from gradle.properties, the one place it lives.
+
+ext {
+  // The lowest Java a consumer needs. Also in .java-version, README and
+  // .anvil/metadata.yml; keep the four in step.
+  javaRelease = 11
+}
+
+java {
+  withJavadocJar()
+  withSourcesJar()
+}
+
+repositories {
+  mavenCentral()
+}
+
+dependencies {
+  // No runtime dependencies on purpose: a client library that drags in a JSON
+  // parser or an HTTP stack forces its version on every consumer. Requests go
+  // through java.net.http.HttpClient and JSON through com.useanvil.anvil.Json.
+  testImplementation platform('org.junit:junit-bom:5.11.4')
+  testImplementation 'org.junit.jupiter:junit-jupiter'
+  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// examples/ and test-client/ are compiled by CI but never published: they are
+// documentation and a live smoke test, not part of the library.
+sourceSets {
+  examples {
+    java.srcDirs = ['examples']
+    compileClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output
+  }
+  testClient {
+    java.srcDirs = ['test-client']
+    compileClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output
+  }
+  dumpOperations {
+    java.srcDirs = ['dev/dump-operations']
+    compileClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output
+  }
+}
+
+configurations {
+  examplesImplementation.extendsFrom implementation
+  testClientImplementation.extendsFrom implementation
+  dumpOperationsImplementation.extendsFrom implementation
+}
+
+tasks.withType(JavaCompile).configureEach {
+  options.encoding = 'UTF-8'
+  options.release = javaRelease
+  options.compilerArgs << '-Xlint:all' << '-Werror'
+}
+
+// The examples are written for a reader, not for -Werror: they call methods
+// whose generics the compiler cannot always see through.
+tasks.named('compileExamplesJava') {
+  options.compilerArgs = ['-Xlint:none']
+}
+
+tasks.withType(Javadoc).configureEach {
+  options.encoding = 'UTF-8'
+  options.addStringOption('Xdoclint:all,-missing', '-quiet')
+}
+
+tasks.named('jar') {
+  manifest {
+    attributes(
+      'Implementation-Title': 'java-anvil',
+      'Implementation-Version': project.version,
+      'Automatic-Module-Name': 'com.useanvil.anvil',
+    )
+  }
+}
+
+// The client reports its own version in the User-Agent header, and a jar is not
+// always on a readable classpath, so the version is compiled in.
+def generateVersionFile = tasks.register('generateVersionFile') {
+  def outputDir = layout.buildDirectory.dir('generated/sources/version/java/main')
+  def versionValue = project.version.toString()
+  inputs.property('version', versionValue)
+  outputs.dir(outputDir)
+  doLast {
+    def file = outputDir.get().file('com/useanvil/anvil/Version.java').asFile
+    file.parentFile.mkdirs()
+    file.text = """\
+package com.useanvil.anvil;
+
+/** The version of this library, stamped in by the build from gradle.properties. */
+public final class Version {
+
+  /** The version of this library, e.g. {@code 0.1.0}. */
+  public static final String VERSION = "${versionValue}";
+
+  private Version() {
+  }
+}
+"""
+  }
+}
+
+sourceSets.main.java.srcDir generateVersionFile
+
+checkstyle {
+  toolVersion = '10.21.1'
+  configFile = file('config/checkstyle/checkstyle.xml')
+  maxWarnings = 0
+}
+
+// Generated sources and the examples follow the API's names and a reader's
+// layout, not the house style the library is held to.
+tasks.named('checkstyleMain') {
+  exclude '**/generated/**'
+  exclude 'com/useanvil/anvil/Version.java'
+}
+tasks.named('checkstyleExamples') { enabled = false }
+
+tasks.named('test', Test) {
+  useJUnitPlatform()
+  testLogging {
+    events 'failed'
+    exceptionFormat = 'full'
+  }
+  finalizedBy tasks.named('jacocoTestReport')
+}
+
+jacoco {
+  toolVersion = '0.8.12'
+}
+
+tasks.named('jacocoTestReport') {
+  dependsOn tasks.named('test')
+  reports {
+    xml.required = true
+    html.required = true
+  }
+}
+
+// The generated types and the build-stamped version are the generator's and the build's output,
+// not code a test should be written against; they are exercised through the client.
+// The hand-written classes that live among the generated ones still count.
+def handWrittenAmongGenerated = [
+  'com/useanvil/anvil/types/AnvilObject*.class',
+  'com/useanvil/anvil/types/EtchPacket.class',
+  'com/useanvil/anvil/payloads/Payload*.class',
+]
+def coveredClasses = files(sourceSets.main.output.classesDirs.collect {
+  fileTree(dir: it, exclude: [
+    'com/useanvil/anvil/types/**',
+    'com/useanvil/anvil/payloads/**',
+    'com/useanvil/anvil/graphql/Operations.class',
+    'com/useanvil/anvil/Version.class',
+  ])
+} + sourceSets.main.output.classesDirs.collect {
+  fileTree(dir: it, include: handWrittenAmongGenerated)
+})
+
+tasks.named('jacocoTestCoverageVerification') {
+  dependsOn tasks.named('test')
+  classDirectories.setFrom(coveredClasses)
+  violationRules {
+    rule {
+      limit {
+        counter = 'LINE'
+        minimum = 0.90
+      }
+    }
+  }
+}
+
+tasks.named('check') {
+  dependsOn tasks.named('jacocoTestCoverageVerification')
+  dependsOn tasks.named('compileExamplesJava')
+  dependsOn tasks.named('compileTestClientJava')
+  dependsOn tasks.named('compileDumpOperationsJava')
+}
+
+// Prints the client's GraphQL operations as JSON, for dev/check-graphql.mjs to validate
+// against the API schema. --quiet, so the output is only the JSON.
+tasks.register('dumpOperations', JavaExec) {
+  group = 'verification'
+  description = "Prints the client's GraphQL operations as JSON"
+  classpath = sourceSets.dumpOperations.runtimeClasspath
+  mainClass = 'DumpOperations'
+}
+
+// `./gradlew example -Pname=Fill` runs one file in examples/ against a real environment.
+tasks.register('example', JavaExec) {
+  group = 'application'
+  description = 'Runs one of the examples: ./gradlew example -Pname=Fill'
+  classpath = sourceSets.examples.runtimeClasspath
+  mainClass = providers.gradleProperty('name').orElse('Fill')
+  environment System.getenv()
+}
+
+// `./gradlew testClient` against a real environment. See CONTRIBUTING.md.
+tasks.register('testClient', JavaExec) {
+  group = 'verification'
+  description = 'Runs the integration test client against a real Anvil environment'
+  classpath = sourceSets.testClient.runtimeClasspath
+  mainClass = 'TestClient'
+  // Passed through so the client can be pointed at staging, local or production
+  environment System.getenv()
+}
+
+publishing {
+  publications {
+    maven(MavenPublication) {
+      artifactId = 'java-anvil'
+      from components.java
+      pom {
+        name = 'java-anvil'
+        description = project.description
+        url = 'https://github.com/anvilco/java-anvil'
+        licenses {
+          license {
+            name = 'MIT License'
+            url = 'https://github.com/anvilco/java-anvil/blob/main/LICENSE'
+            distribution = 'repo'
+          }
+        }
+        developers {
+          developer {
+            id = 'anvilco'
+            name = 'Anvil Foundry, Inc.'
+            email = 'support@useanvil.com'
+            organization = 'Anvil Foundry, Inc.'
+            organizationUrl = 'https://www.useanvil.com'
+          }
+        }
+        scm {
+          connection = 'scm:git:https://github.com/anvilco/java-anvil.git'
+          developerConnection = 'scm:git:ssh://git@github.com/anvilco/java-anvil.git'
+          url = 'https://github.com/anvilco/java-anvil'
+        }
+      }
+    }
+  }
+  repositories {
+    // Where a release stages its artifacts for the Central Portal bundle.
+    // package-ops uploads the bundle; this repo holds no credentials.
+    maven {
+      name = 'staging'
+      url = layout.buildDirectory.dir('staging-deploy')
+    }
+  }
+}
+
+// Maven Central requires a PGP signature on every file. The key only exists in
+// the release environment, so signing is off everywhere else and a local
+// `publishToMavenLocal` works with no key at all.
+signing {
+  def signingKey = providers.environmentVariable('MAVEN_GPG_PRIVATE_KEY').getOrNull()
+  def signingPassphrase = providers.environmentVariable('MAVEN_GPG_PASSPHRASE').getOrNull()
+  required { signingKey != null }
+  if (signingKey != null) {
+    useInMemoryPgpKeys(signingKey, signingPassphrase)
+    sign publishing.publications.maven
+  }
+}

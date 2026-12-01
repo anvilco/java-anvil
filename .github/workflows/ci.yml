@@ -1,0 +1,144 @@
+name: Lint and test
+
+# Runs on every pull request and on the default branch. Nothing publishes here:
+# releases are cut from anvilco/package-ops.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 11 is the floor the library compiles against; the others prove it runs
+        # on the LTS releases people are actually on.
+        java: ['11', '17', '21']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Checkstyle and tests
+        run: ./gradlew build --no-daemon
+
+      - name: Upload the test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-java-${{ matrix.java }}
+          path: build/reports/tests/test
+          retention-days: 7
+
+  schema:
+    name: Operations and generated types match the API schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: dev/package-lock.json
+
+      - run: npm ci
+        working-directory: dev
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Regenerates from the pinned @anvilco/types and fails on any difference,
+      # so a hand edit to a generated file cannot merge, and neither can a bump
+      # without a regenerate.
+      - name: Regenerate and diff
+        run: npm run check:generated
+        working-directory: dev
+
+      # The hand-written queries and mutations are validated against the same schema,
+      # so an operation that no longer matches the API fails here rather than at
+      # request time.
+      - name: Validate the operations
+        run: npm run check:graphql
+        working-directory: dev
+
+  pack-smoke:
+    name: The published package works
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Publishes to a scratch repository and builds an app against it with both
+      # Gradle and Maven, so what gets published is exercised rather than just the
+      # source tree. The runners ship Maven; REQUIRE_MAVEN makes a runner that does
+      # not fail rather than skip, so the coverage cannot vanish quietly.
+      - name: Pack and depend on the package
+        run: dev/pack-smoke.sh
+        env:
+          PACK_SMOKE_REQUIRE_MAVEN: '1' 
+
+  clean-tree:
+    name: The checks leave the tree clean
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # package-ops refuses a release whose lint and tests changed a tracked
+      # file, so the same thing is checked here, where it is cheap to fix.
+      - name: Build, then check nothing changed
+        run: |
+          ./gradlew build --no-daemon
+          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+            echo "::error::The build changed tracked files:"
+            git status --porcelain --untracked-files=no
+            git diff
+            exit 1
+          fi

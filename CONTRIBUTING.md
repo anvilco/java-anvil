@@ -1,0 +1,215 @@
+# Contributing
+
+## Develop
+
+Java 11 or later. `.java-version` pins what this is developed against, and CI runs the tests on
+11, 17 and 21. The Gradle wrapper fetches Gradle itself, so nothing else needs installing.
+
+```sh
+./gradlew build          # checkstyle, tests, coverage, javadoc; what CI runs
+./gradlew test           # just the tests
+./gradlew checkstyleMain checkstyleTest   # just the linter
+./gradlew test --tests '*AuthTest*'       # one test class
+./gradlew publishToMavenLocal             # install into ~/.m2 to try from another project
+```
+
+The library has **no runtime dependencies**: `java.net.http.HttpClient` and the standard library
+only. Keep it that way. A client library that drags in a JSON parser or an HTTP stack forces its
+version on every consumer, which is why `com.useanvil.anvil.Json` exists rather than Jackson.
+
+The tests mock HTTP with [MockWebServer](https://github.com/square/okhttp/tree/master/mockwebserver)
+and talk to nothing. Four things to know about them:
+
+- `MockApi.clientBuilder()` passes `shareRateLimiter(false)` and a high starting limit. The
+  limiter is shared per process in production, so without that one test's adopted limit would
+  slow every test after it.
+- A test that exercises a retry sends `Retry-After: 0`, so it does not spend the real backoff.
+- `src/test/resources/junit-platform.properties` sets a 60 second per-test timeout, so a limiter
+  deadlock fails fast instead of hanging CI.
+- `AnvilRestTest.followsADownloadRedirectWithoutHandingOverTheCredentials` pins the JDK's
+  behaviour rather than this client's, so no change here can make it fail. It is there to catch a
+  JDK, or a caller-supplied `HttpClient`, that stops dropping the `Authorization` header on a
+  cross-host redirect.
+
+JaCoCo enforces 90% line coverage over the hand-written code. The generated types are excluded:
+they are the generator's output, exercised through the client rather than tested field by field,
+and the overall figure in the HTML report counts them, so it reads much lower than the enforced
+one.
+
+### Layout
+
+| Where | What |
+| --- | --- |
+| `src/main/java/com/useanvil/anvil/` | the client: `Anvil`, `Auth`, `RateLimiter`, `Json`, `Multipart`, the uploads and the response wrappers |
+| `src/main/java/com/useanvil/anvil/errors/` | the exception hierarchy and the normalized `ResponseError` |
+| `src/main/java/com/useanvil/anvil/graphql/` | the operation strings, and `Operations` |
+| `src/main/java/com/useanvil/anvil/types/` | response types. Generated, except `AnvilObject` and `EtchPacket` |
+| `src/main/java/com/useanvil/anvil/payloads/` | request payloads. Generated, except `Payload`, `SignatureField` and `Rect` |
+| `examples/` | one runnable file per product; four of the six are rendered on the marketing site |
+| `test-client/` | the live integration run |
+| `dev/` | the types generator, the operation dump and the checks |
+
+## The published package
+
+`dev/pack-smoke.sh` publishes the library to a scratch Maven repository and builds the same small
+app against it **twice, once with Gradle and once with Maven**, which CI runs on every PR. It
+checks the POM carries everything Maven Central requires, that the jar holds the classes and not
+the examples, and that an app depending on the package can build a client with either tool. The
+source tree passing its own tests does not prove any of that.
+
+```sh
+dev/pack-smoke.sh
+```
+
+Both tools are checked because the README tells people to use either one, and they read different
+metadata: Gradle prefers the Gradle Module Metadata (`.module`), Maven reads the `.pom`. Which is
+stricter is not what you would guess, and the script's header records what was actually measured:
+truncating the `.pom` fails the Gradle consumer and only warns the Maven one, because the library
+has no dependencies for Maven to lose. The Maven consumer is there because the README promises
+Maven works, and because the two files can diverge the day this library gains a dependency.
+
+Maven resolves into a scratch local repository rather than `~/.m2`, because republishing the same
+version with different contents otherwise resolves the stale cached copy and the check passes
+against an artifact that was not just built. Gradle re-resolves from a `file:` repo; Maven does
+not. Without `mvn` on PATH the Maven half skips, and CI sets `PACK_SMOKE_REQUIRE_MAVEN=1` so a
+runner without Maven fails instead of quietly losing the coverage.
+
+## test-client
+
+`test-client/TestClient.java` runs every method against a real Anvil environment and prints
+`PASS`, `FAIL` or `SKIP` per check. It defaults to staging.
+
+```sh
+ANVIL_API_KEY=<your staging API key> ./gradlew testClient
+```
+
+| Variable | Required | What it does |
+| --- | --- | --- |
+| `ANVIL_API_KEY` | yes | an API key for the environment being tested |
+| `ANVIL_BASE_URL` | no | defaults to `https://staging.useanvil.com` |
+| `ANVIL_PDF_TEMPLATE_ID` | no | the PDF template to fill. Defaults to the first in your organization with example data |
+| `ANVIL_FORGE_EID` | no | the webform to submit to. Defaults to the first in your organization; its checks SKIP when there is none |
+| `ANVIL_ACCESS_TOKEN` | no | an OAuth token, to check Bearer auth |
+
+It exits non-zero if anything failed, so it can run in a pipeline. Run it against a release before
+and after a change and diff the output.
+
+It discovers a PDF template with example data and fills with that example data, because the API
+will not fill a PDF with empty data, and finds a webform the same way, so a run works against any
+organization. The template and the webform are found rather than created, so they survive the
+run: the environment is shared with the other Anvil SDKs.
+
+Everything it does create is removed at the end. The packets are drafts, so no mail reaches
+anyone.
+
+Its rate limiting check bursts past the account's limit and fails if any request came back 429,
+not just if the burst was slow: the client is supposed to pace requests so the API never has to
+answer 429. It sees them through `onRateLimited`.
+
+## Types
+
+The response types in `src/main/java/com/useanvil/anvil/types/` and the request payloads in
+`payloads/` are generated from the API's own specs, which ship in the
+[`@anvilco/types`](https://www.npmjs.com/package/@anvilco/types) npm package and are regenerated
+from production after every deploy:
+
+| From | Becomes |
+| --- | --- |
+| `schema.graphql` | every object type as a `com.useanvil.anvil.types` class, every enum as a class of string constants |
+| `schema.graphql` | every input type, and the arguments of every query and mutation as `<Name>Args`, as `com.useanvil.anvil.payloads` classes |
+| `openapi.json` | the REST request bodies as `com.useanvil.anvil.payloads` classes |
+| `schema.graphql` | `com.useanvil.anvil.graphql.Operations`, the name of every operation |
+
+`dev/package.json` pins the exact `@anvilco/types` version; every generated file names it in its
+header. To move to a newer one:
+
+```sh
+dev/fetch-schema.sh            # or dev/fetch-schema.sh 1.2.0
+cd dev && npm ci
+npm run generate               # regenerate the types from the specs
+npm run check:generated        # fail if the types are out of date with the specs
+npm run check:graphql          # validate the operations against the schema
+npm run check:docs             # fail if the README names something the client lacks
+```
+
+CI runs `npm run check:generated` in `dev/`, which regenerates and fails on any difference, so a
+hand edit to a generated file cannot merge, and neither can a bump without a regenerate.
+`.github/workflows/sync-api-types.yml` does the bump for you: it runs when anvil-js publishes a
+new `@anvilco/types` (and on a Monday cron as a backstop), regenerates, and opens one PR. A sync
+that crosses a major version of `@anvilco/types` is a breaking change here too, since the
+generated types are public API: the PR says so and the changelog note it adds is marked
+`BREAKING`.
+
+The generator is `dev/generate-types.mjs`, a Node script because the specs ship as an npm
+package. It emits into the client's own base classes (`types.AnvilObject`, `payloads.Payload`),
+which is why a generated class already maps the API's names and keeps fields it does not declare.
+
+Four things it does on purpose:
+
+- **Every generated file starts with a marker line**, and the generator will not overwrite a file
+  that lacks one. That is how a hand-written class can live in the same package as the generated
+  ones without being clobbered.
+- **Java cannot reopen a class**, so a type that needs a hand-written method of its own is
+  generated one tier down. `HAND_WRITTEN` in the generator names it, the fields land in
+  `types/generated/<Name>Fields.java`, and the hand-written `types/<Name>.java` extends that.
+  Today that is `EtchPacket`, for its null-safe `signers()`. Adding another means adding the name
+  to that set, regenerating, and writing the subclass; nothing else moves, and a hand-written
+  class never redeclares a field.
+- **A type whose name would collide is renamed.** `File` is `AnvilFile`, so no file importing both
+  it and `java.io.File` has to qualify one. The list is `RENAMES`.
+- **A field whose name Java or a base class already owns gets a `Value` suffix** and keeps the
+  API's spelling as its key.
+
+`SignatureField` and `Rect` in `payloads/` are hand-written for the same reason dotnet-anvil
+hand-writes them: the API's OpenAPI spec types an Etch file's `fields` as free-form JSON, so there
+is nothing to generate them from.
+
+The generated code is written to pass Checkstyle as it stands, which is why the generator wraps
+javadoc and long signatures itself.
+
+The GraphQL operation strings in `graphql/Mutations.java` and `graphql/Queries.java` are
+hand-written and copied from node-anvil's `src/graphql/`, variable names and default response
+fields included, so the same call returns the same fields in either client. Keep them in step.
+
+`npm run check:graphql` validates them against the schema that ships in `@anvilco/types`, so an
+operation that no longer matches the API fails CI rather than a request. It reads them from the
+client itself: `./gradlew dumpOperations` prints every operation as JSON, so what is validated is
+exactly what gets sent. This is what catches a typo in a hand-transcribed document.
+
+## Versioning
+
+[Semantic versioning](https://semver.org). The version lives in one place, `gradle.properties`,
+and package-ops writes it during a release. The build stamps it into `Version.VERSION`, the jar
+manifest, the POM and the `User-Agent` header.
+
+Two other places name the version by hand, and a release should update them: the dependency
+snippets in `README.md`, and `packageManagerInstall` in `.anvil/metadata.yml`, which the
+marketing site renders as the install command.
+
+What is public: the client's methods, the payload and response types, the exception hierarchy,
+and the generated types. Removing or renaming any of them is a major.
+
+Record every change under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) as it lands, in
+[keep-a-changelog](https://keepachangelog.com) form. A bullet starting `- BREAKING: ` forces the
+next release to be a major. That section becomes the GitHub release notes, so write it for the
+people adding the dependency.
+
+## Publishing
+
+Releases are cut from [package-ops](https://github.com/anvilco/package-ops), not from here, the
+same way python-anvil, dotnet-anvil and ruby-anvil are. This repo holds no publishing secret and
+no publish workflow, and nothing publishes on merge.
+
+To release: make sure the changes are noted under `## [Unreleased]`, then in package-ops run
+Actions > Release > Run workflow, picking `anvilco/java-anvil` and the increment, with `dry_run`
+on first. It runs the linter and the tests, bumps the version, renames the changelog section,
+commits, tags `v<version>`, creates the GitHub release and publishes to Maven Central.
+
+The release config is `repos/java-anvil/release.js` in package-ops, and the notes beside it cover
+what is specific to this repo.
+
+Maven Central differs from the other registries in two ways worth knowing. It has no OIDC trusted
+publishing, so the release holds a Central Portal user token and a GPG key as secrets rather than
+minting a short-lived credential. And it publishes under a verified **namespace** rather than a
+package name, so `com.useanvil` is claimed once and every artifact under it follows; there is no
+first-publish wall for a new artifact id.

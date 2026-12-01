@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to java-anvil are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+- The first release of java-anvil: a Java client for the Anvil API.
+- Fill PDF templates, generate PDFs from HTML or Markdown, and download document groups.
+- Create and fetch Etch e-sign packets, generate signing URLs, submit to Workflow webforms and
+  remove submissions.
+- `requestGraphQL` and `requestRest` for anything the client does not wrap.
+- API key and OAuth access token auth, with the `ANVIL_API_KEY` environment fallback.
+- A process-wide rate limiter that learns the account's real limit from the API, retries after a
+  429, and retries 5xx and connection failures with backoff.
+- Typed request payloads and response types generated from `@anvilco/types`.
+- Multipart, base64 and URL file uploads for GraphQL operations, with the same validation the
+  other clients do: a file only goes under a `file` key, a base64 object needs its `filename` and
+  `mimetype`, and the same upload used twice is sent once.
+- `SignatureField` and `Rect` for placing fields on a PDF uploaded with a packet.
+- `onRateLimited`, called when the API rate limits a request and the client retries it.
+- Response queries take their braces or leave them off.
+- No runtime dependencies.

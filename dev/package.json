@@ -1,0 +1,16 @@
+{
+  "name": "java-anvil-dev",
+  "private": true,
+  "description": "Development scripts for java-anvil. Not published.",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate-types.mjs",
+    "check:generated": "node generate-types.mjs && git diff --exit-code --stat -- ../src/main/java/com/useanvil/anvil/types ../src/main/java/com/useanvil/anvil/payloads ../src/main/java/com/useanvil/anvil/graphql/Operations.java",
+    "check:graphql": "node check-graphql.mjs",
+    "check:docs": "node check-docs.mjs"
+  },
+  "dependencies": {
+    "@anvilco/types": "1.1.0",
+    "graphql": "^17.0.2"
+  }
+}
