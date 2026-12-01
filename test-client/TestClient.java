@@ -20,6 +20,7 @@ import com.useanvil.anvil.Base64Upload;
 import com.useanvil.anvil.GraphQLResponse;
 import com.useanvil.anvil.RestResponse;
 import com.useanvil.anvil.UrlUpload;
+import com.useanvil.anvil.errors.AnvilConnectionException;
 import com.useanvil.anvil.graphql.Mutations;
 import com.useanvil.anvil.payloads.CreateEtchPacketArgs;
 import com.useanvil.anvil.payloads.EtchFile;
@@ -54,6 +55,8 @@ public class TestClient {
 
   // Found in the organization when ANVIL_PDF_TEMPLATE_ID and ANVIL_FORGE_EID are not set,
   // so the run works against any account, and so the fill uses data the template accepts
+  private static Anvil anvilUnderTest;
+  private static String baseUrl;
   private static String castEid;
   private static Map<String, Object> castData;
   private static String forgeEid;
@@ -84,7 +87,7 @@ public class TestClient {
       System.err.println("ANVIL_API_KEY is required");
       System.exit(1);
     }
-    String baseUrl = env("ANVIL_BASE_URL", DEFAULT_BASE_URL);
+    baseUrl = env("ANVIL_BASE_URL", DEFAULT_BASE_URL);
     castEid = System.getenv("ANVIL_PDF_TEMPLATE_ID");
     forgeEid = System.getenv("ANVIL_FORGE_EID");
     String accessToken = System.getenv("ANVIL_ACCESS_TOKEN");
@@ -93,6 +96,7 @@ public class TestClient {
     System.out.println();
 
     Anvil anvil = Anvil.builder().apiKey(apiKey).baseUrl(baseUrl).build();
+    anvilUnderTest = anvil;
 
     try {
       discover(anvil);
@@ -610,6 +614,17 @@ public class TestClient {
       }
       passed++;
       System.out.println("PASS  " + name + (detail == null ? "" : ": " + detail));
+    } catch (AnvilConnectionException e) {
+      // The environment is unreachable or too slow. Every later check would fail the
+      // same way, each waiting out the full timeout, so stop here instead.
+      failed++;
+      System.out.println("FAIL  " + name + ": " + describe(e));
+      System.out.println();
+      System.out.println("Could not reach " + baseUrl + ". Staging needs the VPN; a local Anvil "
+          + "needs `yarn dc:up`. Stopping rather than running the rest against an environment "
+          + "that is not answering.");
+      cleanUp(anvilUnderTest);
+      System.exit(1);
     } catch (Exception e) {
       failed++;
       System.out.println("FAIL  " + name + ": " + describe(e));

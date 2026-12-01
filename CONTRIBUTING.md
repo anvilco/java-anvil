@@ -94,6 +94,10 @@ ANVIL_API_KEY=<your staging API key> ./gradlew testClient
 It exits non-zero if anything failed, so it can run in a pipeline. Run it against a release before
 and after a change and diff the output.
 
+If the environment cannot be reached at all it stops at the first check rather than running the
+rest. Every later check would fail the same way and each waits out the full 300s timeout, so a
+run against a down environment used to take hours to say one thing.
+
 It discovers a PDF template with example data and fills with that example data, because the API
 will not fill a PDF with empty data, and finds a webform the same way, so a run works against any
 organization. The template and the webform are found rather than created, so they survive the
