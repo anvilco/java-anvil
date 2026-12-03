@@ -182,6 +182,24 @@ operation that no longer matches the API fails CI rather than a request. It read
 client itself: `./gradlew dumpOperations` prints every operation as JSON, so what is validated is
 exactly what gets sent. This is what catches a typo in a hand-transcribed document.
 
+## CI and security
+
+Every action is pinned to a full commit SHA with the tag beside it in a comment, rather than to
+a tag. A tag is a moving pointer the action's owner can repoint, so a tag pin trusts them not to;
+a SHA pin does not have to. Dependabot's `github-actions` entry rewrites both the SHA and the
+comment, so they do not go stale. **A new workflow step pins the same way**, and the SHA has to
+come from the action's repository rather than from another workflow, which could already be wrong.
+
+Workflows declare `permissions: {}` at the top and grant each job only what it needs, so a job
+added later asks rather than inherits. Checkouts in CI pass `persist-credentials: false`: nothing
+in CI pushes, so the token has no reason to sit in `.git/config` where a later step or a
+dependency's build script could read it.
+
+CodeQL runs on the hand-written Java and on the workflow files. It is free on public
+repositories and does nothing while this one is private.
+
+Security reports go through [SECURITY.md](SECURITY.md), not a public issue.
+
 ## Versioning
 
 [Semantic versioning](https://semver.org). The version lives in one place, `gradle.properties`,

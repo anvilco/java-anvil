@@ -1,0 +1,63 @@
+name: CodeQL
+
+# Static analysis of the client and of the workflows themselves. The Java here is
+# worth scanning rather than boilerplate: a hand-written JSON parser, URL handling
+# and multipart assembly are what these queries are built for. The generated types
+# under types/ and payloads/ are field accessors and produce nothing either way.
+#
+# `actions` scans the workflow files for the injection and permission problems that
+# a Java query would never see.
+#
+# Code scanning is free on public repositories. This repository is private until
+# java-anvil is released, and until then this workflow has nothing to upload to.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Queries improve after code stops changing, so re-scan even in a quiet week
+    - cron: '0 15 * * 1'
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: Analyze ${{ matrix.language }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [java-kotlin, actions]
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
+        with:
+          languages: ${{ matrix.language }}
+
+      # Compiling only, rather than autobuild: the tests and the checks have their
+      # own job, and CodeQL needs nothing but the classes.
+      - name: Compile
+        if: matrix.language == 'java-kotlin'
+        run: ./gradlew classes --no-daemon
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
+        with:
+          category: /language:${{ matrix.language }}
