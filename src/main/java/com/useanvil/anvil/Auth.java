@@ -13,7 +13,9 @@ import java.util.regex.Pattern;
  * {@code Bearer <token>}. Any other kind of token is base64 encoded, which the API still accepts
  * for backwards compatibility.
  */
-public final class Auth {
+// Package-private: how a credential becomes a header is this client's business, not
+// something a consumer should be able to depend on across a release.
+final class Auth {
 
   // Three dot-separated base64url segments. The signature can be empty.
   private static final Pattern JWT = Pattern.compile("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*$");

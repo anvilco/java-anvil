@@ -137,6 +137,11 @@ checkstyle {
 tasks.named('checkstyleMain') {
   exclude '**/generated/**'
   exclude 'com/useanvil/anvil/Version.java'
+  // Checkstyle 10.21.1 cannot parse a module declaration at all: even a three-line
+  // module-info.java fails its grammar with "no viable alternative at input 'module'".
+  // There is no style rule here to enforce anyway; javac is the thing that checks it,
+  // and it does, with -Werror.
+  exclude 'module-info.java'
 }
 tasks.named('checkstyleExamples') { enabled = false }
 

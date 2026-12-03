@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A process-wide rate limiter that learns the account's real limit from the API, retries after a
   429, and retries 5xx and connection failures with backoff.
 - Typed request payloads and response types generated from `@anvilco/types`.
+- A JPMS module descriptor, so the jar resolves as the module `com.useanvil.anvil` on a module
+  path as well as a class path.
 - Multipart, base64 and URL file uploads for GraphQL operations, with the same validation the
   other clients do: a file only goes under a `file` key, a base64 object needs its `filename` and
   `mimetype`, and the same upload used twice is sent once.

@@ -1,11 +1,8 @@
-package com.useanvil.anvil;
+package com.useanvil.anvil.graphql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.useanvil.anvil.graphql.Mutations;
-import com.useanvil.anvil.graphql.Queries;
-import com.useanvil.anvil.graphql.Selection;
 import org.junit.jupiter.api.Test;
 
 class SelectionTest {

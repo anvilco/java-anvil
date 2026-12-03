@@ -7,7 +7,9 @@ package com.useanvil.anvil.graphql;
  * {@code "{ eid name }"} produce the same selection. Without this, the first one would be spliced
  * into the operation as bare text and the API would reject the whole document.
  */
-public final class Selection {
+// Package-private: normalising a response query is how Queries and Mutations build a
+// document, not something a caller reaches for. Callers pass the query as a string.
+final class Selection {
 
   private Selection() {
   }

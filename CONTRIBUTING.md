@@ -45,6 +45,7 @@ one.
 | `src/main/java/com/useanvil/anvil/graphql/` | the operation strings, and `Operations` |
 | `src/main/java/com/useanvil/anvil/types/` | response types. Generated, except `AnvilObject` and `EtchPacket` |
 | `src/main/java/com/useanvil/anvil/payloads/` | request payloads. Generated, except `Payload`, `SignatureField` and `Rect` |
+| `src/main/java/com/useanvil/anvil/types/generated/` | the fields of a response type that is hand-written one tier up, today only `EtchPacket` |
 | `examples/` | one runnable file per product; four of the six are rendered on the marketing site |
 | `test-client/` | the live integration run |
 | `dev/` | the types generator, the operation dump and the checks |
@@ -52,10 +53,11 @@ one.
 ## The published package
 
 `dev/pack-smoke.sh` publishes the library to a scratch Maven repository and builds the same small
-app against it **twice, once with Gradle and once with Maven**, which CI runs on every PR. It
-checks the POM carries everything Maven Central requires, that the jar holds the classes and not
-the examples, and that an app depending on the package can build a client with either tool. The
-source tree passing its own tests does not prove any of that.
+app against it **three times: with Gradle, with Maven, and on the module path**, which CI runs on
+every PR. It checks the POM carries everything Maven Central requires, that the jar holds the
+classes and not the examples, that an app depending on the package can build a client with either
+build tool, and that the module descriptor exports everything such an app needs. The source tree
+passing its own tests does not prove any of that.
 
 ```sh
 dev/pack-smoke.sh
@@ -194,6 +196,14 @@ README telling people to depend on a version that does not exist.
 
 What is public: the client's methods, the payload and response types, the exception hierarchy,
 and the generated types. Removing or renaming any of them is a major.
+
+`src/main/java/module-info.java` is the written-down version of that list. The library is a real
+JPMS module named `com.useanvil.anvil`, and it exports exactly the six source packages in the table above. Anything
+the client needs but does not intend a consumer to depend on is package-private instead, so a
+class path consumer and a module path consumer can reach the same things. Adding a package means
+deciding whether to export it, which is the point: the decision cannot be made by accident.
+`dev/pack-smoke.sh` builds a consumer on the module path, so a wrong descriptor fails there
+rather than in someone else's build.
 
 Record every change under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) as it lands, in
 [keep-a-changelog](https://keepachangelog.com) form. A bullet starting `- BREAKING: ` forces the

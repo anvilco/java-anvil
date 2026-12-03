@@ -152,5 +152,41 @@ POM
   java -cp "$OUT/maven/target/classes:$ARTIFACTS/java-anvil-$VERSION.jar" PackSmoke
 fi
 
+# A consumer on the module path, not the class path. See CONTRIBUTING.md,
+# "The published package".
+echo
+echo "Module path consumer..."
+mkdir -p "$OUT/modular/src/consumer/app"
+cat > "$OUT/modular/src/consumer/module-info.java" <<'MODULE'
+module consumer {
+  requires com.useanvil.anvil;
+}
+MODULE
+cat > "$OUT/modular/src/consumer/app/Main.java" <<'MAIN'
+package app;
+
+import com.useanvil.anvil.Anvil;
+import com.useanvil.anvil.payloads.FillPdfRequest;
+import java.net.http.HttpClient;
+
+public class Main {
+  public static void main(String[] args) {
+    // Naming HttpClient without `requires java.net.http` only compiles because the
+    // library declares it `requires transitive`
+    HttpClient http = HttpClient.newHttpClient();
+    Anvil anvil = Anvil.builder().apiKey("pack-smoke").httpClient(http).build();
+    System.out.println("The published package works on the module path: "
+        + new FillPdfRequest().title("pack-smoke").toJson());
+    anvil.close();
+  }
+}
+MAIN
+javac --module-path "$ARTIFACTS/java-anvil-$VERSION.jar" \
+  -d "$OUT/modular/out" \
+  --module-source-path "$OUT/modular/src" \
+  --module consumer
+java --module-path "$ARTIFACTS/java-anvil-$VERSION.jar:$OUT/modular/out" \
+  --module consumer/app.Main
+
 echo
 echo "Pack smoke passed."
