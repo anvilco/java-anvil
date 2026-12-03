@@ -24,8 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 11 is the floor the library compiles against; the others prove it runs
-        # on the LTS releases people are actually on.
+        # The JDK the TESTS run on. 11 is the floor the library compiles against;
+        # the others prove it runs on the LTS releases people are actually on.
+        # Gradle itself always runs on the JDK in .java-version, because Gradle 9
+        # will not start on anything below 17.
         java: ['11', '17', '21']
     steps:
       # Nothing here pushes, so the checkout token is not left in .git/config
@@ -34,17 +36,37 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Java
+      # Both JDKs are installed, and each is re-exported under a name
+      # gradle.properties can refer to. setup-java's own JAVA_HOME_<major>_<arch>
+      # is not usable directly: the suffix is X64 on pre-installed JDKs, ARM64 from
+      # setup-java v4 and AARCH64 from v6, and Gradle only warns when a named
+      # installation does not resolve, so a wrong guess fails silently and late.
+      - name: Set up the JDK under test
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
+      - run: echo "JDK${{ matrix.java }}=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      # Last, so JAVA_HOME is left pointing at the JDK that runs Gradle
+      - name: Set up the JDK that runs Gradle
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - run: echo "JDK21=$JAVA_HOME" >> "$GITHUB_ENV"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
+      # Prints every toolchain Gradle found and how. The only cheap way to catch a
+      # name in fromEnv that resolved to nothing, which would otherwise surface as
+      # the suite quietly running on the wrong JDK.
+      - name: Show the toolchains Gradle found
+        run: ./gradlew javaToolchains --no-daemon
+
       - name: Checkstyle and tests
-        run: ./gradlew build --no-daemon
+        run: ./gradlew build -PtestJava=${{ matrix.java }} --no-daemon
 
       - name: Upload the test report
         if: failure()
@@ -109,6 +131,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # The generated Gradle consumer asks for a Java 11 toolchain, so that JDK has to
+      # be here too, and named: a runner keeps its JDKs in the tool cache, which Gradle
+      # does not scan.
+      - name: Set up the consumer's JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '11'
+      - run: echo "JDK11=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      # Last, so JAVA_HOME is left pointing at the JDK that runs Gradle
       - name: Setup Java
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
@@ -138,6 +171,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # `./gradlew build` runs the suite on the Java 11 floor, so that JDK has to be
+      # here, same as in the matrix job above.
+      - name: Set up the JDK under test
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '11'
+      - run: echo "JDK11=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      # Last, so JAVA_HOME is left pointing at the JDK that runs Gradle
       - name: Setup Java
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:

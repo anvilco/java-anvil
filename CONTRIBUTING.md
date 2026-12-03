@@ -2,8 +2,25 @@
 
 ## Develop
 
-Java 11 or later. `.java-version` pins what this is developed against, and CI runs the tests on
-11, 17 and 21. The Gradle wrapper fetches Gradle itself, so nothing else needs installing.
+Two JDKs, because two different things need one, and conflating them is the mistake this
+section exists to prevent:
+
+- **JDK 21 to run the build**, the version in `.java-version`. Gradle 9 refuses to start on
+  anything below 17, and Checkstyle 14 needs 21. This is the JDK `./gradlew` itself runs on and
+  the one that compiles, javadocs and lints.
+- **JDK 11 installed as well**, because that is the floor the library promises and `./gradlew
+  build` runs the tests on it. Gradle finds it by itself from jabba, SDKMAN or a system install;
+  `./gradlew javaToolchains` lists what it found. Without it the test task fails saying no
+  matching toolchain, rather than quietly testing on the wrong JDK.
+
+`-PtestJava=17` or `-PtestJava=21` runs the suite on one of the others instead. CI runs all
+three, and always with Gradle on the JDK in `.java-version`.
+
+The library itself is still compiled for Java 11 whichever JDK builds it: `javaRelease` in
+`build.gradle` is the single place that says so, `options.release` enforces it, and
+`npm run check:docs` fails if the README or `.anvil/metadata.yml` claims a different number.
+
+The Gradle wrapper fetches Gradle itself, so nothing else needs installing.
 
 ```sh
 ./gradlew build          # checkstyle, tests, coverage, javadoc; what CI runs

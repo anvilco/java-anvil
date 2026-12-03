@@ -12,12 +12,29 @@ description = 'Java client for the Anvil API: PDF filling, PDF generation and e-
 // The version comes from gradle.properties, the one place it lives.
 
 ext {
-  // The lowest Java a consumer needs. Also in .java-version, README and
-  // .anvil/metadata.yml; keep the four in step.
+  // The lowest Java a CONSUMER needs: the bytecode level and the API the library
+  // is compiled against. Mirrored in README and .anvil/metadata.yml, which
+  // dev/check-docs.mjs checks. Not the same thing as .java-version, which is the
+  // JDK that runs this build, and which Gradle 9 will not let be lower than 17.
   javaRelease = 11
+  // The JDK that compiles, javadocs and lints. 21 because Checkstyle 14 is the
+  // first release whose grammar can parse a module declaration, and it needs 21.
+  buildJdk = 21
 }
 
+// Which JDK the tests run on. Defaults to the floor, so a plain `./gradlew build`
+// proves the library still runs on the oldest Java the README promises. CI passes
+// 11, 17 and 21 in turn.
+def testJava = providers.gradleProperty('testJava').map { Integer.parseInt(it) }.orElse(javaRelease)
+
 java {
+  // Gradle 9 refuses to run on a JDK below 17, so the JDK that launches the build is
+  // no longer the floor the library targets. Pinning the toolchain keeps javac,
+  // javadoc and checkstyle identical whichever JDK started Gradle; `options.release`
+  // below is what still fixes the bytecode and the API surface at Java 11.
+  toolchain {
+    languageVersion = JavaLanguageVersion.of(buildJdk)
+  }
   withJavadocJar()
   withSourcesJar()
 }
@@ -79,10 +96,10 @@ tasks.withType(Javadoc).configureEach {
   options.addStringOption('Xdoclint:all,-missing', '-quiet')
 }
 
-// A published jar should be verifiable against the tag it was built from, and by default
-// Gradle stamps each entry with the time it was zipped, so two builds of the same source
-// never match. Dropping the timestamps and fixing the entry order makes them byte for byte
-// identical.
+// A published jar should be verifiable against the tag it was built from. Gradle 9 makes
+// this the default, so these two lines are now redundant; they stay because they say the
+// jar is meant to be reproducible, which a default does not, and because a default can
+// move again.
 tasks.withType(AbstractArchiveTask).configureEach {
   preserveFileTimestamps = false
   reproducibleFileOrder = true
@@ -93,6 +110,8 @@ tasks.named('jar') {
     attributes(
       'Implementation-Title': 'java-anvil',
       'Implementation-Version': project.version,
+      // Ignored by the JDK now that the jar carries a real module-info.class naming the
+      // same module. Kept because a consumer reading the manifest still sees the name.
       'Automatic-Module-Name': 'com.useanvil.anvil',
     )
   }
@@ -127,7 +146,7 @@ public final class Version {
 sourceSets.main.java.srcDir generateVersionFile
 
 checkstyle {
-  toolVersion = '10.21.1'
+  toolVersion = '14.5.0'
   configFile = file('config/checkstyle/checkstyle.xml')
   maxWarnings = 0
 }
@@ -137,16 +156,17 @@ checkstyle {
 tasks.named('checkstyleMain') {
   exclude '**/generated/**'
   exclude 'com/useanvil/anvil/Version.java'
-  // Checkstyle 10.21.1 cannot parse a module declaration at all: even a three-line
-  // module-info.java fails its grammar with "no viable alternative at input 'module'".
-  // There is no style rule here to enforce anyway; javac is the thing that checks it,
-  // and it does, with -Werror.
-  exclude 'module-info.java'
 }
 tasks.named('checkstyleExamples') { enabled = false }
 
 tasks.named('test', Test) {
   useJUnitPlatform()
+  // Gradle runs on 17 or newer now, so the JDK under test is chosen rather than
+  // inherited. `./gradlew build` runs the suite on the floor; CI also passes
+  // -PtestJava=17 and -PtestJava=21.
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = testJava.map { JavaLanguageVersion.of(it) }
+  }
   // CONTRIBUTING tells contributors to export ANVIL_API_KEY for the test client, and the
   // suite asserts the builder refuses when no credential is set anywhere. Blank it here so
   // a developer's own environment cannot fail the build.
@@ -225,6 +245,11 @@ tasks.register('example', JavaExec) {
   classpath = sourceSets.examples.runtimeClasspath
   mainClass = providers.gradleProperty('name').orElse('Fill')
   environment System.getenv()
+  // Passing the whole environment through makes every variable in it a configuration
+  // cache input, so the entry would be discarded on nearly every run. This and
+  // `testClient` call a real API from a developer's shell and never run in CI, so
+  // they opt out rather than enumerate the variables they might need.
+  notCompatibleWithConfigurationCache('passes the developer environment through to a real API call')
 }
 
 // `./gradlew testClient` against a real environment. See CONTRIBUTING.md.
@@ -235,6 +260,8 @@ tasks.register('testClient', JavaExec) {
   mainClass = 'TestClient'
   // Passed through so the client can be pointed at staging, local or production
   environment System.getenv()
+  // Same reason as `example` above
+  notCompatibleWithConfigurationCache('passes the developer environment through to a real API call')
 }
 
 publishing {

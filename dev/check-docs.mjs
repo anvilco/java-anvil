@@ -104,7 +104,36 @@ for (const file of ['README.md', path.join('.anvil', 'metadata.yml')]) {
   })
 }
 
-console.log(`${blocks.length} java blocks, ${checked} references checked, version ${version}`)
+// The Java floor is stated in three places and meant by one. `javaRelease` in build.gradle
+// is what actually compiles the library; the other two only tell people about it, and a README
+// promising Java 11 for a jar built at 17 is a support ticket rather than a build failure.
+//
+// .java-version is deliberately NOT one of them: it is the JDK that runs the build, which
+// Gradle 9 requires to be 17 or newer, so it is checked against that instead.
+const javaRelease = readFileSync(path.join(root, 'build.gradle'), 'utf8')
+  .match(/^\s*javaRelease = (\d+)$/m)?.[1]
+if (!javaRelease) {
+  console.error('build.gradle has no javaRelease')
+  process.exit(1)
+}
+for (const [file, pattern] of [['README.md', /Requires Java (\d+) or later/],
+  [path.join('.anvil', 'metadata.yml'), /requirements: Java (\d+) or later/]]) {
+  const found = readFileSync(path.join(root, file), 'utf8').match(pattern)
+  checked++
+  if (!found) {
+    problems.push(`${file}: does not say which Java it needs, so nothing holds it to build.gradle`)
+  } else if (found[1] !== javaRelease) {
+    problems.push(`${file}: says Java ${found[1]}, but build.gradle compiles for ${javaRelease}`)
+  }
+}
+
+const buildJdk = readFileSync(path.join(root, '.java-version'), 'utf8').trim()
+checked++
+if (!/^\d+$/.test(buildJdk) || Number(buildJdk) < 17) {
+  problems.push(`.java-version is ${buildJdk}, and Gradle 9 will not run on anything below 17`)
+}
+
+console.log(`${blocks.length} java blocks, ${checked} references checked, version ${version}, Java ${javaRelease}`)
 for (const problem of new Set(problems)) console.error(`  ${problem}`)
 if (problems.length) {
   console.error('\nThe docs disagree with the client: a name it does not have, or a stale version.')
