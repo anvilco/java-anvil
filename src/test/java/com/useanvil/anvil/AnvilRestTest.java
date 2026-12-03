@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.useanvil.anvil.errors.AnvilConnectionException;
 import com.useanvil.anvil.errors.AnvilException;
 import com.useanvil.anvil.errors.AnvilTimeoutException;
 import com.useanvil.anvil.payloads.FillPdfRequest;
@@ -173,6 +174,47 @@ class AnvilRestTest {
           () -> api.client().requestRest("GET", "https://example.com/steal"));
 
       assertTrue(thrown.getMessage().contains("not on this client's base URL"), thrown.getMessage());
+    }
+  }
+
+  @Test
+  void refusesAHostThatOnlyLooksLikeTheBaseUrl() throws Exception {
+    // Comparing the text would let these through and hand an attacker the API key:
+    // everything before the @ is userinfo, and a suffix domain is a different host.
+    try (MockApi api = new MockApi()) {
+      Anvil anvil = api.clientBuilder().baseUrl("https://app.useanvil.com").build();
+
+      for (String attack : new String[] {
+          "https://app.useanvil.com@evil.test/steal",
+          "https://app.useanvil.com.evil.test/steal",
+          "https://app.useanvil.com:8443/steal",
+          "http://app.useanvil.com/steal",
+      }) {
+        assertThrows(IllegalArgumentException.class, () -> anvil.requestRest("GET", attack), attack);
+      }
+    }
+  }
+
+  @Test
+  void treatsADefaultPortAsTheSameOrigin() throws Exception {
+    // Same origin spelled with the scheme's default port. The guard must not refuse it, so
+    // the request has to get as far as the network: a 1ms timeout makes that fail fast,
+    // and the point is which exception comes back.
+    try (MockApi api = new MockApi()) {
+      Anvil anvil = api.clientBuilder()
+          .baseUrl("http://app.useanvil.test")
+          .timeout(java.time.Duration.ofMillis(1))
+          .maxRetries(0)
+          .build();
+
+      RuntimeException thrown = assertThrows(
+          RuntimeException.class,
+          () -> anvil.requestRest("GET", "http://app.useanvil.test:80/api/v1/anything").close());
+
+      assertTrue(
+          thrown instanceof AnvilConnectionException,
+          "80 is http's default port, so this is the same origin and should reach the network, "
+              + "not be refused by the guard. Got: " + thrown);
     }
   }
 

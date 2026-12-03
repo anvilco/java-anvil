@@ -164,14 +164,14 @@ public abstract class Payload<T extends Payload<T>> implements Json.JsonWritable
   @SuppressWarnings("unchecked")
   protected T add(String key, Object value) {
     Object existing = values.get(key);
-    List<Object> list;
-    if (existing instanceof List) {
-      list = (List<Object>) existing;
-    } else {
-      list = new java.util.ArrayList<>();
-      values.put(key, list);
-    }
+    // Copied rather than appended to: the caller's list may be immutable
+    // (Arrays.asList, List.of) or still in use on their side, and every generated list
+    // setter pairs with an adder, so both are on documented paths.
+    List<Object> list = existing instanceof List
+        ? new java.util.ArrayList<>((List<Object>) existing)
+        : new java.util.ArrayList<>();
     list.add(value);
+    values.put(key, list);
     return self();
   }
 

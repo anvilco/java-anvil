@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "generate": "node generate-types.mjs",
-    "check:generated": "node generate-types.mjs && git diff --exit-code --stat -- ../src/main/java/com/useanvil/anvil/types ../src/main/java/com/useanvil/anvil/payloads ../src/main/java/com/useanvil/anvil/graphql/Operations.java",
+    "check:generated": "node check-generated.mjs",
     "check:graphql": "node check-graphql.mjs",
     "check:docs": "node check-docs.mjs"
   },

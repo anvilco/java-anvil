@@ -21,6 +21,7 @@ import com.useanvil.anvil.GraphQLResponse;
 import com.useanvil.anvil.RestResponse;
 import com.useanvil.anvil.UrlUpload;
 import com.useanvil.anvil.errors.AnvilConnectionException;
+import com.useanvil.anvil.errors.AnvilTimeoutException;
 import com.useanvil.anvil.graphql.Mutations;
 import com.useanvil.anvil.payloads.CreateEtchPacketArgs;
 import com.useanvil.anvil.payloads.EtchFile;
@@ -614,6 +615,11 @@ public class TestClient {
       }
       passed++;
       System.out.println("PASS  " + name + (detail == null ? "" : ": " + detail));
+    } catch (AnvilTimeoutException e) {
+      // A slow check is not an unreachable environment, and AnvilTimeoutException extends
+      // AnvilConnectionException, so it has to be caught before the abort below.
+      failed++;
+      System.out.println("FAIL  " + name + ": " + describe(e));
     } catch (AnvilConnectionException e) {
       // The environment is unreachable or too slow. Every later check would fail the
       // same way, each waiting out the full timeout, so stop here instead.

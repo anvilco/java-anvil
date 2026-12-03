@@ -38,10 +38,13 @@ for entry in "java-anvil-$VERSION.jar" "java-anvil-$VERSION-sources.jar" "java-a
 done
 
 # Maven Central requires these in the POM; a release that lost one fails validation
-# there rather than here, which is much later.
-for field in "<name>" "<description>" "<url>" "<licenses>" "<developers>" "<scm>"; do
-  grep -q "$field" "$ARTIFACTS/java-anvil-$VERSION.pom" \
-    || { echo "::error::The POM has no $field, which Maven Central requires"; exit 1; }
+# there rather than here, which is much later. Anchored on the two-space indent of a
+# direct child of <project>: <name> and <url> also appear inside <licenses>,
+# <developers> and <scm>, so an unanchored grep passes even with the project-level
+# ones deleted.
+for field in name description url licenses developers scm; do
+  grep -qE "^  <$field>" "$ARTIFACTS/java-anvil-$VERSION.pom" \
+    || { echo "::error::The POM has no project-level <$field>, which Maven Central requires"; exit 1; }
 done
 
 echo "Checking the jar's contents..."

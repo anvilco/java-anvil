@@ -133,6 +133,10 @@ tasks.named('checkstyleExamples') { enabled = false }
 
 tasks.named('test', Test) {
   useJUnitPlatform()
+  // CONTRIBUTING tells contributors to export ANVIL_API_KEY for the test client, and the
+  // suite asserts the builder refuses when no credential is set anywhere. Blank it here so
+  // a developer's own environment cannot fail the build.
+  environment 'ANVIL_API_KEY', ''
   testLogging {
     events 'failed'
     exceptionFormat = 'full'

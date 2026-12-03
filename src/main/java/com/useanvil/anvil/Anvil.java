@@ -87,6 +87,7 @@ public final class Anvil implements AutoCloseable {
   private static final int ERROR_BODY_LIMIT = 2000;
 
   private final String baseUrl;
+  private final URI base;
   private final String authHeader;
   private final String userAgent;
   private final Duration timeout;
@@ -109,6 +110,7 @@ public final class Anvil implements AutoCloseable {
     }
 
     this.baseUrl = normalizeBaseUrl(builder.baseUrl);
+    this.base = URI.create(this.baseUrl);
     this.authHeader = Auth.header(apiKey, builder.accessToken);
     this.userAgent = builder.userAgent != null ? builder.userAgent : "java-anvil/" + Version.VERSION;
     this.timeout = builder.timeout;
@@ -804,6 +806,16 @@ public final class Anvil implements AutoCloseable {
         // The request counted from when it was sent; it counts for another interval from now
         rateLimiter.finish();
         return response;
+      } catch (java.net.http.HttpConnectTimeoutException e) {
+        // The connection never established, so the API cannot have acted on it. That makes
+        // this a connection failure and retryable, unlike a request that was sent and then
+        // timed out waiting for its response.
+        failed();
+        if (attempt >= maxRetries) {
+          throw new AnvilConnectionException(
+              method + " " + uri + " could not connect within " + requestTimeout.toMillis() + "ms", e);
+        }
+        sleep(backoffMs(attempt++, null));
       } catch (HttpTimeoutException e) {
         failed();
         // Never retried: the API may already have filled the PDF or sent the packet
@@ -992,13 +1004,41 @@ public final class Anvil implements AutoCloseable {
     } catch (URISyntaxException e) {
       throw new IllegalArgumentException(path + " is not a valid path or URL", e);
     }
-    if (!url.startsWith(baseUrl)) {
-      // A full URL somewhere else would be sent this client's credentials
+
+    // A full URL somewhere else would be sent this client's credentials, so compare the
+    // parsed scheme, host and port rather than the text. Comparing strings lets a
+    // lookalike through: `https://app.useanvil.com.evil.test/x` starts with the base URL,
+    // and so does `http://app.useanvil.com@evil.test/x`, where everything before the @ is
+    // userinfo and the real host is evil.test.
+    if (uri.getUserInfo() != null) {
+      throw new IllegalArgumentException(
+          path + " carries userinfo before the @, so the host is " + uri.getHost()
+              + ", not what it appears to be. Pass a path like /api/v1/... instead.");
+    }
+    if (!sameOrigin(uri, base)) {
       throw new IllegalArgumentException(
           path + " is not on this client's base URL, " + baseUrl + ". Pass a path like /api/v1/..., or build a "
               + "client with that base URL.");
     }
     return uri;
+  }
+
+  // Scheme and host compared without case, as both are case insensitive; the port with its
+  // scheme's default filled in, so https://host and https://host:443 are one origin.
+  private static boolean sameOrigin(URI candidate, URI base) {
+    if (candidate.getHost() == null || base.getHost() == null) {
+      return false;
+    }
+    return candidate.getScheme().equalsIgnoreCase(base.getScheme())
+        && candidate.getHost().equalsIgnoreCase(base.getHost())
+        && portOf(candidate) == portOf(base);
+  }
+
+  private static int portOf(URI uri) {
+    if (uri.getPort() != -1) {
+      return uri.getPort();
+    }
+    return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
   }
 
   private static Map<String, Object> singletonVariables(String name, Object value) {

@@ -195,6 +195,29 @@ function declaration (name, parent) {
   return [name, `${INDENT.repeat(2)}${parent} {`]
 }
 
+// A `Foo(a, b, c)` call wrapped to LINE_LENGTH. The three constant emitters below are the
+// only places the generator builds a long line from schema-sized input, and the widest today
+// is 109 chars against a 120 limit, so one longer enum value would fail checkstyle.
+function wrappedCall (indent, head, items, tail) {
+  const oneLine = `${indent}${head}${items.join(', ')}${tail}`
+  if (oneLine.length <= LINE_LENGTH) return [oneLine]
+  const inner = indent + INDENT
+  const out = [`${indent}${head}`]
+  let line = ''
+  items.forEach((item, i) => {
+    const piece = i === items.length - 1 ? item : `${item},`
+    if (line && `${inner}${line} ${piece}`.length > LINE_LENGTH) {
+      out.push(`${inner}${line}`)
+      line = piece
+    } else {
+      line = line ? `${line} ${piece}` : piece
+    }
+  })
+  if (line) out.push(`${inner}${line}`)
+  out.push(`${inner}${tail.replace(/^\s*/, '')}`)
+  return out
+}
+
 function writeJava (file, packageName, imports, body) {
   const lines = [
     MARKER,
@@ -209,6 +232,18 @@ function writeJava (file, packageName, imports, body) {
   }
   lines.push('', ...body, '')
   const text = `${lines.join('\n').replace(/\n{3,}/g, '\n\n')}`
+
+  // checkstyle enforces LINE_LENGTH on everything outside **/generated/**, and a schema
+  // bump is what would push a line over: a longer enum value, a longer field name. Failing
+  // here names the file and the line; failing in checkstyle later only says the build broke.
+  const tooLong = text.split('\n').map((line, i) => [i + 1, line]).filter(([, line]) => line.length > LINE_LENGTH)
+  if (tooLong.length) {
+    const [at, line] = tooLong[0]
+    throw new Error(
+      `${path.relative(root, file)}:${at} is ${line.length} chars, over the ${LINE_LENGTH} checkstyle allows`
+      + ` (${tooLong.length} line(s) in this file). Wrap it where it is emitted:\n  ${line.trim().slice(0, 100)}`,
+    )
+  }
   if (existsSync(file) && !readFileSync(file, 'utf8').startsWith(MARKER)) {
     // A hand-written class lives here; its fields went to the generated tier instead
     return false
@@ -328,7 +363,7 @@ class ClassBuilder {
       sections.push([
         ...javadoc('The fields the API requires in this payload.', INDENT),
         `${INDENT}public static final Set<String> REQUIRED = Collections.unmodifiableSet(`,
-        `${INDENT.repeat(3)}new LinkedHashSet<>(Arrays.asList(${this.required.map(javaString).join(', ')})));`,
+        ...wrappedCall(INDENT.repeat(3), 'new LinkedHashSet<>(Arrays.asList(', this.required.map(javaString), ')));'),
       ])
     }
 
@@ -337,7 +372,7 @@ class ClassBuilder {
       sections.push([
         ...javadoc(`The values the API documents for {@code ${e.jsonName}}.`, INDENT),
         `${INDENT}public static final List<String> ${e.name} = Collections.unmodifiableList(`,
-        `${INDENT.repeat(3)}Arrays.asList(${e.values.map(javaString).join(', ')}));`,
+        ...wrappedCall(INDENT.repeat(3), 'Arrays.asList(', e.values.map(javaString), '));'),
       ])
     }
 
@@ -527,7 +562,7 @@ function generateTypes (schema) {
       sections.push([
         ...javadoc('Every value the API accepts, in the order the schema declares them.', INDENT),
         `${INDENT}public static final List<String> VALUES = Collections.unmodifiableList(`,
-        `${INDENT.repeat(3)}Arrays.asList(${values.map((v) => constant(v.name)).join(', ')}));`,
+        ...wrappedCall(INDENT.repeat(3), 'Arrays.asList(', values.map((v) => constant(v.name)), '));'),
       ])
       sections.push([`${INDENT}private ${name}() {`, `${INDENT}}`])
       sections.forEach((block, i) => {

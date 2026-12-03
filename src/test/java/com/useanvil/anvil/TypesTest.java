@@ -13,7 +13,9 @@ import com.useanvil.anvil.types.DownloadFormat;
 import com.useanvil.anvil.types.EtchPacket;
 import com.useanvil.anvil.types.Signer;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -168,6 +170,21 @@ class TypesTest {
         .addFile(new EtchFile().id("f2"));
 
     assertEquals("{\"files\":[{\"id\":\"f1\"},{\"id\":\"f2\"}]}", args.toJson());
+  }
+
+  @Test
+  void addingToAListDoesNotTouchTheListTheCallerPassedIn() {
+    // Arrays.asList is fixed-size, and a caller's own list is theirs. Every generated list
+    // setter pairs with an adder, so both are documented paths.
+    List<Object> fixedSize = Arrays.asList("x", "y");
+    EtchFile file = new EtchFile().fields(fixedSize).addField("z");
+
+    assertEquals(Arrays.asList("x", "y", "z"), file.get("fields"));
+    assertEquals(Arrays.asList("x", "y"), fixedSize, "the caller's list is unchanged");
+
+    List<Object> mine = new java.util.ArrayList<>(Arrays.asList("a"));
+    new EtchFile().fields(mine).addField("b");
+    assertEquals(Arrays.asList("a"), mine, "a mutable caller list is left alone too");
   }
 
   @Test

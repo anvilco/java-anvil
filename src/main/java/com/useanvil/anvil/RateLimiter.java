@@ -143,6 +143,10 @@ public final class RateLimiter {
    */
   public void acquire() throws InterruptedException {
     lock.lock();
+    // Whether this call is the one holding the first-response gate shut. If it leaves without
+    // a slot, by an interrupt in either wait below, the gate has to be reopened: the limiter is
+    // shared per process, so a gate left shut blocks every other thread on it forever.
+    boolean claimedGate = false;
     try {
       // Until the first response has arrived, only the request whose response it will be may go
       while (settingInProgress && !gateOpen) {
@@ -150,6 +154,7 @@ public final class RateLimiter {
       }
       if (!gateOpen) {
         settingInProgress = true;
+        claimedGate = true;
       }
 
       while (true) {
@@ -164,6 +169,8 @@ public final class RateLimiter {
 
         if (inFlight + finishedAt.size() < limit) {
           inFlight++;
+          // Handed out a slot, so this call is no longer the one that might abandon the gate
+          claimedGate = false;
           return;
         }
 
@@ -176,6 +183,11 @@ public final class RateLimiter {
         }
       }
     } finally {
+      if (claimedGate) {
+        // Interrupted while waiting for a slot: let the next request be the first instead
+        settingInProgress = false;
+        changed.signalAll();
+      }
       lock.unlock();
     }
   }

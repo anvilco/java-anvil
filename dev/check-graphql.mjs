@@ -28,6 +28,15 @@ const dump = execFileSync(gradlew, ['--quiet', '--console=plain', 'dumpOperation
 // Gradle can print its own lines before the task's output; the document is the JSON object
 const operations = JSON.parse(dump.slice(dump.indexOf('{'), dump.lastIndexOf('}') + 1))
 
+// Both the dump and this loop have been wrong before. An empty object would run the
+// body zero times and exit 0, which is a validator reporting success for validating
+// nothing, so check the count against what the client actually exposes.
+const names = Object.keys(operations)
+if (names.length === 0) {
+  console.error('The operations dump was empty. Nothing was validated.')
+  process.exit(1)
+}
+
 let failed = false
 for (const [name, document] of Object.entries(operations)) {
   let errors
@@ -49,3 +58,5 @@ if (failed) {
   console.error('\nSome operations do not match the Anvil schema in @anvilco/types.')
   process.exit(1)
 }
+
+console.log(`${names.length} operations validated`)

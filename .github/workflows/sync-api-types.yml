@@ -131,7 +131,7 @@ jobs:
           JS
           )
           TYPES_VERSION=${TYPES_VERSION:-$NEW_VERSION}
-          TYPES_RELEASE_URL=${TYPES_RELEASE_URL:-https://github.com/useanvil/anvil-js/releases/tag/@anvilco/types@$TYPES_VERSION}
+          TYPES_RELEASE_URL=${TYPES_RELEASE_URL:-https://github.com/anvilco/anvil-js/releases/tag/@anvilco/types@$TYPES_VERSION}
           echo "@anvilco/types $OLD_VERSION -> $NEW_VERSION: a $TYPES_BUMP sync"
 
           # Note the sync under Unreleased in the changelog, once per release.
