@@ -79,6 +79,15 @@ tasks.withType(Javadoc).configureEach {
   options.addStringOption('Xdoclint:all,-missing', '-quiet')
 }
 
+// A published jar should be verifiable against the tag it was built from, and by default
+// Gradle stamps each entry with the time it was zipped, so two builds of the same source
+// never match. Dropping the timestamps and fixing the entry order makes them byte for byte
+// identical.
+tasks.withType(AbstractArchiveTask).configureEach {
+  preserveFileTimestamps = false
+  reproducibleFileOrder = true
+}
+
 tasks.named('jar') {
   manifest {
     attributes(
@@ -272,7 +281,9 @@ publishing {
 signing {
   def signingKey = providers.environmentVariable('MAVEN_GPG_PRIVATE_KEY').getOrNull()
   def signingPassphrase = providers.environmentVariable('MAVEN_GPG_PASSPHRASE').getOrNull()
-  required { signingKey != null }
+  // Assignment, not `required { ... }`: the space-assignment form is deprecated and goes
+  // away in Gradle 10, and the closure bought nothing here since the key is read above.
+  required = signingKey != null
   if (signingKey != null) {
     useInMemoryPgpKeys(signingKey, signingPassphrase)
     sign publishing.publications.maven

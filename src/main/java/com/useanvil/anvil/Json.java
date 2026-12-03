@@ -215,8 +215,15 @@ public final class Json {
   /** A recursive descent parser over one JSON document. */
   private static final class Parser {
 
+    // The parser recurses once per level of nesting, so without a cap deep input throws
+    // StackOverflowError. That is an Error, not a JsonException, so it goes straight past
+    // every catch a caller writes around this client. Gson and Jackson cap at 1000 levels
+    // for the same reason; real API responses are nowhere near it.
+    private static final int MAX_DEPTH = 1000;
+
     private final String text;
     private int index;
+    private int depth;
 
     Parser(String text) {
       this.text = text;
@@ -245,9 +252,15 @@ public final class Json {
       char c = text.charAt(index);
       switch (c) {
         case '{':
-          return readObject();
         case '[':
-          return readArray();
+          if (++depth > MAX_DEPTH) {
+            throw error("JSON is nested more than " + MAX_DEPTH + " levels deep");
+          }
+          try {
+            return c == '{' ? readObject() : readArray();
+          } finally {
+            depth--;
+          }
         case '"':
           return readString();
         case 't':

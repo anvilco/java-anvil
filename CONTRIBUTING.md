@@ -133,7 +133,7 @@ cd dev && npm ci
 npm run generate               # regenerate the types from the specs
 npm run check:generated        # fail if the types are out of date with the specs
 npm run check:graphql          # validate the operations against the schema
-npm run check:docs             # fail if the README names something the client lacks
+npm run check:docs             # fail if the docs name something the client lacks, or a stale version
 ```
 
 CI runs `npm run check:generated` in `dev/`, which regenerates and fails on any difference, so a
@@ -186,9 +186,11 @@ exactly what gets sent. This is what catches a typo in a hand-transcribed docume
 and package-ops writes it during a release. The build stamps it into `Version.VERSION`, the jar
 manifest, the POM and the `User-Agent` header.
 
-Two other places name the version by hand, and a release should update them: the dependency
+Two other places name the version by hand, and a release has to update them: the dependency
 snippets in `README.md`, and `packageManagerInstall` in `.anvil/metadata.yml`, which the
-marketing site renders as the install command.
+marketing site renders as the install command. `npm run check:docs` fails when either names a
+version other than the one in `gradle.properties`, so forgetting is a red build rather than a
+README telling people to depend on a version that does not exist.
 
 What is public: the client's methods, the payload and response types, the exception hierarchy,
 and the generated types. Removing or renaming any of them is a major.

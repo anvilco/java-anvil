@@ -113,7 +113,7 @@ jobs:
       - name: Pack and depend on the package
         run: dev/pack-smoke.sh
         env:
-          PACK_SMOKE_REQUIRE_MAVEN: '1' 
+          PACK_SMOKE_REQUIRE_MAVEN: '1'
 
   clean-tree:
     name: The checks leave the tree clean

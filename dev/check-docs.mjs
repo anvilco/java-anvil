@@ -80,9 +80,33 @@ blocks.forEach((block, index) => {
   }
 })
 
-console.log(`${blocks.length} java blocks, ${checked} references checked`)
+// A release bumps gradle.properties, but the version also appears by hand in the README's
+// three dependency snippets and in the install command the marketing site renders. Those
+// are documented in CONTRIBUTING as a manual step, and a manual step gets forgotten, so
+// they are checked here: a README advertising a version nobody can resolve is worse than
+// most of what this script catches.
+const version = readFileSync(path.join(root, 'gradle.properties'), 'utf8')
+  .match(/^version=(.+)$/m)?.[1]?.trim()
+if (!version) {
+  console.error('gradle.properties has no version= line')
+  process.exit(1)
+}
+for (const file of ['README.md', path.join('.anvil', 'metadata.yml')]) {
+  readFileSync(path.join(root, file), 'utf8').split('\n').forEach((line, index) => {
+    // Only lines naming this artifact, so a changelog or an unrelated version is left alone
+    if (!/com\.useanvil|java-anvil/.test(line) && !/<version>/.test(line)) return
+    for (const [, found] of line.matchAll(/(\d+\.\d+\.\d+)/g)) {
+      checked++
+      if (found !== version) {
+        problems.push(`${file}:${index + 1}: names ${found}, but gradle.properties says ${version}`)
+      }
+    }
+  })
+}
+
+console.log(`${blocks.length} java blocks, ${checked} references checked, version ${version}`)
 for (const problem of new Set(problems)) console.error(`  ${problem}`)
 if (problems.length) {
-  console.error('\nThe README names things the client does not have.')
+  console.error('\nThe docs disagree with the client: a name it does not have, or a stale version.')
   process.exit(1)
 }

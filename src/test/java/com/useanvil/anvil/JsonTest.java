@@ -2,6 +2,7 @@ package com.useanvil.anvil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -106,6 +107,32 @@ class JsonTest {
     Json.JsonException thrown = assertThrows(Json.JsonException.class, () -> Json.parse(text));
 
     assertTrue(thrown.getMessage().contains("offset"), thrown.getMessage());
+  }
+
+  @Test
+  void refusesJsonNestedDeeperThanTheLimitRatherThanOverflowingTheStack() {
+    // Without a depth cap this is a StackOverflowError, which is an Error rather than a
+    // JsonException and so goes straight past any catch a caller writes around the client.
+    String tooDeep = repeated("[", 1001) + repeated("]", 1001);
+
+    Json.JsonException thrown = assertThrows(Json.JsonException.class, () -> Json.parse(tooDeep));
+
+    assertTrue(thrown.getMessage().contains("nested"), thrown.getMessage());
+  }
+
+  @Test
+  void parsesJsonNestedRightUpToTheLimit() {
+    // The cap is a limit on hostile input, not on anything the API sends, so the boundary
+    // itself has to still parse.
+    assertNotNull(Json.parse(repeated("[", 1000) + repeated("]", 1000)));
+  }
+
+  private static String repeated(String part, int times) {
+    StringBuilder builder = new StringBuilder(part.length() * times);
+    for (int i = 0; i < times; i++) {
+      builder.append(part);
+    }
+    return builder.toString();
   }
 
   @Test

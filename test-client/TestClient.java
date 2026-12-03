@@ -599,7 +599,9 @@ public class TestClient {
     }
   }
 
-  private static final String SKIPPED = " skipped ";
+  // Escaped rather than typed: a literal NUL in the source makes the file binary to git,
+  // grep and GitHub, and GitHub then refuses to render a diff for it.
+  private static final String SKIPPED = "\0skipped\0";
 
   private static String skip(String why) {
     return SKIPPED + why;
