@@ -27,6 +27,23 @@ class AnvilRestTest {
   private static final byte[] PDF = "%PDF-1.4 fake".getBytes(StandardCharsets.UTF_8);
 
   @Test
+  void letsARequestHeaderReplaceOneTheClientSetsRatherThanSendingBoth() throws Exception {
+    // HttpRequest.Builder.header appends, so setting Authorization here used to put the
+    // client's real credential and the caller's on the wire together, leaving which one wins
+    // up to the server. A caller naming a header means that header, not one more of them.
+    try (MockApi api = new MockApi()) {
+      api.enqueueBinary(MockApi.PDF_CONTENT_TYPE, PDF);
+
+      api.client().fillPdf("tmpl123", new FillPdfRequest().title("t"),
+          new RequestOptions().header("Authorization", "Bearer caller-override"));
+
+      RecordedRequest request = api.server().takeRequest();
+      assertEquals(Collections.singletonList("Bearer caller-override"),
+          request.getHeaders().values("Authorization"));
+    }
+  }
+
+  @Test
   void fillsAPdfTemplateAtTheVersionAsked() throws Exception {
     try (MockApi api = new MockApi()) {
       api.enqueueBinary(MockApi.PDF_CONTENT_TYPE, PDF);

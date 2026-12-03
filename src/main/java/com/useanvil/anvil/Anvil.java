@@ -11,6 +11,7 @@ import com.useanvil.anvil.graphql.Queries;
 import com.useanvil.anvil.types.EtchPacket;
 import com.useanvil.anvil.types.Submission;
 import com.useanvil.anvil.types.User;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -782,11 +783,14 @@ public final class Anvil implements AutoCloseable {
           .header("Authorization", authHeader)
           .method(method.toUpperCase(java.util.Locale.ROOT), body.get());
       if (contentType != null) {
-        request.header("Content-Type", contentType);
+        request.setHeader("Content-Type", contentType);
       }
       if (options != null) {
         for (Map.Entry<String, String> header : options.headerMap().entrySet()) {
-          request.header(header.getKey(), header.getValue());
+          // setHeader, not header: header appends, so naming one the client already set
+          // would send both and leave the server to pick. Authorization is the one that
+          // matters, since the client always sets it.
+          request.setHeader(header.getKey(), header.getValue());
         }
       }
       if (requestTimeout != null) {
@@ -940,10 +944,21 @@ public final class Anvil implements AutoCloseable {
   }
 
   private static String snippet(RestResponse response) {
-    try {
-      String text = response.text();
+    // Read only as far as the snippet goes. Reading the whole body first and then cutting it
+    // down would hold all of it in memory to show 2000 characters of it, and the bodies this
+    // runs on are the ones the client did not ask for: a 5xx from a proxy, or an error page.
+    try (InputStream body = response.stream()) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buffer = new byte[8192];
+      int count;
+      // Four bytes per character is UTF-8's worst case, so this always has enough bytes to
+      // decode ERROR_BODY_LIMIT characters, and never reads more than it could possibly need
+      while (out.size() <= ERROR_BODY_LIMIT * 4 && (count = body.read(buffer)) > 0) {
+        out.write(buffer, 0, count);
+      }
+      String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
       return text.length() > ERROR_BODY_LIMIT ? text.substring(0, ERROR_BODY_LIMIT) : text;
-    } catch (RuntimeException e) {
+    } catch (IOException | RuntimeException e) {
       return null;
     } finally {
       response.close();
@@ -1148,7 +1163,15 @@ public final class Anvil implements AutoCloseable {
           "baseUrl must be a URL like " + DEFAULT_BASE_URL + ", not " + baseUrl);
     }
     try {
-      if (new URI(trimmed).getHost() == null) {
+      URI parsed = new URI(trimmed);
+      // Refused rather than carried: toString() is documented as safe to log, and a password
+      // sitting before the @ would be in it. The message says so without quoting the URL back,
+      // which would put the password in an exception instead.
+      if (parsed.getUserInfo() != null) {
+        throw new IllegalArgumentException(
+            "baseUrl must not carry credentials before the @. Pass the key to apiKey instead.");
+      }
+      if (parsed.getHost() == null) {
         throw new IllegalArgumentException("baseUrl must be a URL like " + DEFAULT_BASE_URL + ", not " + baseUrl);
       }
     } catch (URISyntaxException e) {

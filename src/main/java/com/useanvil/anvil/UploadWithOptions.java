@@ -28,7 +28,22 @@ public final class UploadWithOptions {
   private final String mimetype;
   private final AtomicBoolean used = new AtomicBoolean(false);
 
+  // RFC 7231's type/subtype as RFC 7230 tokens, then optional parameters. Parameters are
+  // allowed because "text/plain; charset=utf-8" is an ordinary content type, but no control
+  // character is, and CR and LF are the ones that would end the part's header block.
+  private static final java.util.regex.Pattern MIMETYPE = java.util.regex.Pattern.compile(
+      "[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+(?:[ \\t]*;[^\\x00-\\x1F\\x7F]*)?");
+
   UploadWithOptions(Source source, String filename, String mimetype) {
+    // The mimetype goes straight into a multipart part's headers, so a CRLF in it would end
+    // the header block and start a second one the caller controls. An app forwarding a browser
+    // upload passes the browser's declared type through, so this value is often not its own.
+    // Checked here rather than at each prepareGraphQLFile overload: this is the one place all
+    // three go through, so nothing can route around it.
+    if (mimetype != null && !MIMETYPE.matcher(mimetype).matches()) {
+      throw new IllegalArgumentException(
+          "mimetype must be a type/subtype such as application/pdf, not " + Json.write(mimetype));
+    }
     this.source = source;
     this.filename = filename;
     this.mimetype = mimetype;

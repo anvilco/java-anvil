@@ -231,6 +231,27 @@ class UploadsTest {
   }
 
   @Test
+  void refusesAMimetypeThatWouldInjectHeadersIntoTheMultipartBody() {
+    // A web app forwarding an upload passes the browser's own declared type straight through,
+    // e.g. prepareGraphQLFile(path, file.getOriginalFilename(), file.getContentType()), so this
+    // is attacker-controlled in the ordinary case. The filename beside it is escaped; without
+    // this check the mimetype was not, and a CRLF in it opened a second set of part headers.
+    String injected = "application/pdf\r\nContent-Disposition: form-data; name=\"operations\"\r\n";
+
+    String message = assertThrows(IllegalArgumentException.class,
+        () -> Anvil.prepareGraphQLFile(PDF, "contract.pdf", injected)).getMessage();
+
+    assertTrue(message.contains("mimetype"), message);
+  }
+
+  @Test
+  void keepsAcceptingAContentTypeThatCarriesAParameter() {
+    // The check above must not turn away ordinary content types: a charset parameter is one.
+    assertEquals("text/plain; charset=utf-8",
+        Anvil.prepareGraphQLFile(PDF, "notes.txt", "text/plain; charset=utf-8").mimetype());
+  }
+
+  @Test
   void statesTheLengthOfAMultipartBodyItCanMeasure() {
     Multipart.Extracted extracted = Multipart.extract(Collections.singletonMap(
         "file", Anvil.prepareGraphQLFile(PDF, "contract.pdf", "application/pdf")));

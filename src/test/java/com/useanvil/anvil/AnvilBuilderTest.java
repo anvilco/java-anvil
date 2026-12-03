@@ -1,6 +1,7 @@
 package com.useanvil.anvil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +30,17 @@ class AnvilBuilderTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> Anvil.builder().apiKey("k").baseUrl(baseUrl).build());
+  }
+
+  @Test
+  void refusesABaseUrlCarryingCredentialsRatherThanPrintingThemFromToString() {
+    // toString() is documented as safe for a log line, so a password before the @ must not be
+    // able to get into the client at all. The message must not quote the URL back either, or
+    // the password simply moves into the exception.
+    IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+        () -> Anvil.builder().apiKey("k").baseUrl("https://user:p4ssw0rd@app.useanvil.com").build());
+
+    assertFalse(thrown.getMessage().contains("p4ssw0rd"), thrown.getMessage());
   }
 
   @Test

@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Collections;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -101,6 +102,12 @@ class JsonTest {
       "\"unterminated",
       "nope",
       "{\"a\":\"\\q\"}",
+      // Integer.parseInt takes a sign, so these used to read as escapes
+      "{\"a\":\"\\u+041\"}",
+      "{\"a\":\"\\u-001\"}",
+      // Parses to Infinity, which write() cannot emit: a response that could not be re-serialized
+      "1e99999999",
+      "[1e400]",
       "-",
   })
   void refusesMalformedJson(String text) {
@@ -125,6 +132,30 @@ class JsonTest {
     // The cap is a limit on hostile input, not on anything the API sends, so the boundary
     // itself has to still parse.
     assertNotNull(Json.parse(repeated("[", 1000) + repeated("]", 1000)));
+  }
+
+  @Test
+  void refusesToWriteAValueNestedDeeperThanTheLimit() {
+    // Writing recurses per level just as parsing does, so the same StackOverflowError argument
+    // applies: an Error escapes the JsonException a caller catches.
+    Object deep = "leaf";
+    for (int i = 0; i < 1001; i++) {
+      deep = Collections.singletonList(deep);
+    }
+    Object tooDeep = deep;
+
+    Json.JsonException thrown = assertThrows(Json.JsonException.class, () -> Json.write(tooDeep));
+
+    assertTrue(thrown.getMessage().contains("nested"), thrown.getMessage());
+  }
+
+  @Test
+  void refusesToWriteAValueThatContainsItself() {
+    // The cap is what turns an infinite structure into an error rather than a crash
+    Map<String, Object> cyclic = new LinkedHashMap<>();
+    cyclic.put("self", cyclic);
+
+    assertThrows(Json.JsonException.class, () -> Json.write(cyclic));
   }
 
   private static String repeated(String part, int times) {

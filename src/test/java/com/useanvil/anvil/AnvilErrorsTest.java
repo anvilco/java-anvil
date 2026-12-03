@@ -15,6 +15,26 @@ import org.junit.jupiter.api.Test;
 class AnvilErrorsTest {
 
   @Test
+  void keepsOnlyASnippetOfAHugeErrorBody() throws Exception {
+    // The snippet is read off the stream up to its own limit rather than read whole and then
+    // cut down. An error body is one the caller never asked for, and its size is the server's
+    // choice, so holding all of it to show 2000 characters of it is the server's decision to
+    // make about this client's memory.
+    try (MockApi api = new MockApi()) {
+      StringBuilder huge = new StringBuilder();
+      for (int i = 0; i < 400_000; i++) {
+        huge.append("0123456789");
+      }
+      api.enqueueError(400, "text/plain", huge.toString());
+
+      AnvilRequestException thrown = assertThrows(AnvilRequestException.class,
+          () -> api.client().fillPdf("tmpl", new FillPdfRequest().title("t")));
+
+      assertEquals(2000, thrown.body().length(), "a 4MB body is kept as a 2000 character snippet");
+    }
+  }
+
+  @Test
   void throwsAGraphQlErrorEvenOnA200() throws Exception {
     try (MockApi api = new MockApi()) {
       api.enqueueJson("{\"errors\":[{\"message\":\"Packet not found\",\"path\":[\"etchPacket\"]}]}");

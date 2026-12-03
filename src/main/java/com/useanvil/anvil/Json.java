@@ -56,6 +56,9 @@ public final class Json {
     return value instanceof Map ? (Map<String, Object>) value : new LinkedHashMap<>();
   }
 
+  /** The deepest a value may nest before {@link #write} refuses it. */
+  private static final int MAX_WRITE_DEPTH = 1000;
+
   /**
    * Writes a value as JSON.
    *
@@ -66,21 +69,28 @@ public final class Json {
    */
   public static String write(Object value) {
     StringBuilder out = new StringBuilder();
-    writeValue(value, out);
+    writeValue(value, out, 0);
     return out.toString();
   }
 
-  private static void writeValue(Object value, StringBuilder out) {
+  // The same cap the parser applies, for the same reason: writing recurses once per level,
+  // so without it a deeply nested value, or one that contains itself, throws StackOverflowError
+  // rather than a JsonException a caller can catch. A value this deep is a bug in the caller's
+  // data, not something the API would accept.
+  private static void writeValue(Object value, StringBuilder out, int depth) {
+    if (depth > MAX_WRITE_DEPTH) {
+      throw new JsonException("Cannot write a value nested more than " + MAX_WRITE_DEPTH + " levels deep");
+    }
     if (value == null) {
       out.append("null");
     } else if (value instanceof JsonWritable) {
-      writeValue(((JsonWritable) value).toJsonValue(), out);
+      writeValue(((JsonWritable) value).toJsonValue(), out, depth + 1);
     } else if (value instanceof Map) {
-      writeObject((Map<?, ?>) value, out);
+      writeObject((Map<?, ?>) value, out, depth);
     } else if (value instanceof Collection) {
-      writeArray((Collection<?>) value, out);
+      writeArray((Collection<?>) value, out, depth);
     } else if (value instanceof Object[]) {
-      writeArray(java.util.Arrays.asList((Object[]) value), out);
+      writeArray(java.util.Arrays.asList((Object[]) value), out, depth);
     } else if (value instanceof Boolean) {
       out.append(value);
     } else if (value instanceof Number) {
@@ -88,7 +98,7 @@ public final class Json {
     } else if (value instanceof CharSequence || value instanceof Character) {
       writeString(value.toString(), out);
     } else if (value.getClass().isArray()) {
-      writePrimitiveArray(value, out);
+      writePrimitiveArray(value, out, depth);
     } else {
       writeString(value.toString(), out);
     }
@@ -103,19 +113,19 @@ public final class Json {
     out.append(number);
   }
 
-  private static void writePrimitiveArray(Object array, StringBuilder out) {
+  private static void writePrimitiveArray(Object array, StringBuilder out, int depth) {
     int length = java.lang.reflect.Array.getLength(array);
     out.append('[');
     for (int i = 0; i < length; i++) {
       if (i > 0) {
         out.append(',');
       }
-      writeValue(java.lang.reflect.Array.get(array, i), out);
+      writeValue(java.lang.reflect.Array.get(array, i), out, depth + 1);
     }
     out.append(']');
   }
 
-  private static void writeObject(Map<?, ?> map, StringBuilder out) {
+  private static void writeObject(Map<?, ?> map, StringBuilder out, int depth) {
     out.append('{');
     boolean first = true;
     for (Map.Entry<?, ?> entry : map.entrySet()) {
@@ -125,12 +135,12 @@ public final class Json {
       first = false;
       writeString(String.valueOf(entry.getKey()), out);
       out.append(':');
-      writeValue(entry.getValue(), out);
+      writeValue(entry.getValue(), out, depth + 1);
     }
     out.append('}');
   }
 
-  private static void writeArray(Collection<?> values, StringBuilder out) {
+  private static void writeArray(Collection<?> values, StringBuilder out, int depth) {
     out.append('[');
     boolean first = true;
     for (Object value : values) {
@@ -138,7 +148,7 @@ public final class Json {
         out.append(',');
       }
       first = false;
-      writeValue(value, out);
+      writeValue(value, out, depth + 1);
     }
     out.append(']');
   }
@@ -378,11 +388,14 @@ public final class Json {
             if (index + 4 > text.length()) {
               throw error("Truncated \\u escape");
             }
-            try {
-              out.append((char) Integer.parseInt(text.substring(index, index + 4), 16));
-            } catch (NumberFormatException e) {
-              throw error("Invalid \\u escape");
+            // Checked digit by digit rather than handed to Integer.parseInt, which accepts a
+            // leading + or -, so \\u+041 and \\u-001 would both be read as escapes
+            for (int offset = 0; offset < 4; offset++) {
+              if (Character.digit(text.charAt(index + offset), 16) < 0) {
+                throw error("Invalid \\u escape");
+              }
             }
+            out.append((char) Integer.parseInt(text.substring(index, index + 4), 16));
             index += 4;
             break;
           default:
@@ -406,17 +419,27 @@ public final class Json {
       boolean fractional = literal.indexOf('.') >= 0 || literal.indexOf('e') >= 0 || literal.indexOf('E') >= 0;
       try {
         if (fractional) {
-          return Double.valueOf(literal);
+          return finite(literal, Double.valueOf(literal));
         }
         return Long.valueOf(literal);
       } catch (NumberFormatException e) {
         // A whole number too big for a long still has a value worth keeping
         try {
-          return Double.valueOf(literal);
+          return finite(literal, Double.valueOf(literal));
         } catch (NumberFormatException ignored) {
           throw error("Invalid number " + literal);
         }
       }
+    }
+
+    // An exponent past Double's range reads as Infinity, which write() refuses to emit. Parsing
+    // it would leave a response that came back fine but cannot be turned back into JSON, so a
+    // GraphQLResponse.toJson() on it would throw. Refused here, where the offset is still known.
+    private double finite(String literal, double parsed) {
+      if (Double.isInfinite(parsed)) {
+        throw error("Number out of range: " + literal);
+      }
+      return parsed;
     }
 
     private static boolean isNumberChar(char c) {

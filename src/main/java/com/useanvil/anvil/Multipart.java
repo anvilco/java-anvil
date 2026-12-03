@@ -71,9 +71,12 @@ final class Multipart {
     // still two files, but one upload used twice is one part
     Map<UploadWithOptions, List<String>> found = new java.util.LinkedHashMap<>();
     IdentityHashMap<UploadWithOptions, List<String>> byIdentity = new IdentityHashMap<>();
-    Object copy = walk(operation, "", null, found, byIdentity);
+    Object copy = walk(operation, "", null, found, byIdentity, 0);
     return new Extracted(copy, new ArrayList<>(found.keySet()), new ArrayList<>(found.values()));
   }
+
+  /** The deepest an operation's variables may nest before extraction refuses them. */
+  private static final int MAX_DEPTH = 1000;
 
   @SuppressWarnings("unchecked")
   private static Object walk(
@@ -81,7 +84,16 @@ final class Multipart {
       String path,
       String key,
       Map<UploadWithOptions, List<String>> found,
-      IdentityHashMap<UploadWithOptions, List<String>> byIdentity) {
+      IdentityHashMap<UploadWithOptions, List<String>> byIdentity,
+      int depth) {
+    // Capped like Json.parse and Json.write, for the same reason: this recurses once per level
+    // of the operation's variables, and variables built from a request body are not always as
+    // shallow as the API expects. A StackOverflowError is an Error, so it would pass straight
+    // through the IllegalArgumentException a caller catches around this.
+    if (depth > MAX_DEPTH) {
+      throw new IllegalArgumentException(
+          "The operation's variables are nested more than " + MAX_DEPTH + " levels deep");
+    }
     if (value instanceof UploadWithOptions) {
       UploadWithOptions upload = (UploadWithOptions) value;
       if (!"file".equals(key)) {
@@ -101,7 +113,7 @@ final class Multipart {
     if (value instanceof Json.JsonWritable) {
       // A payload, or a base64/URL upload: walk what it turns into, so a file nested inside one
       // is still found
-      return walk(((Json.JsonWritable) value).toJsonValue(), path, key, found, byIdentity);
+      return walk(((Json.JsonWritable) value).toJsonValue(), path, key, found, byIdentity, depth + 1);
     }
     if (value instanceof Map) {
       Map<String, Object> source = (Map<String, Object>) value;
@@ -111,7 +123,7 @@ final class Multipart {
       Map<String, Object> copy = new LinkedHashMap<>();
       for (Map.Entry<String, Object> entry : source.entrySet()) {
         String childPath = path.isEmpty() ? entry.getKey() : path + "." + entry.getKey();
-        copy.put(entry.getKey(), walk(entry.getValue(), childPath, entry.getKey(), found, byIdentity));
+        copy.put(entry.getKey(), walk(entry.getValue(), childPath, entry.getKey(), found, byIdentity, depth + 1));
       }
       return copy;
     }
@@ -121,7 +133,7 @@ final class Multipart {
       for (int i = 0; i < source.size(); i++) {
         // A list under `file` is not a thing the API takes, but keep the key so a file in one
         // is reported against the key its reader would recognize
-        copy.add(walk(source.get(i), path + "." + i, key, found, byIdentity));
+        copy.add(walk(source.get(i), path + "." + i, key, found, byIdentity, depth + 1));
       }
       return copy;
     }
