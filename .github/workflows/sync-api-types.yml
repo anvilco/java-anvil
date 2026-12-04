@@ -159,7 +159,7 @@ jobs:
           else
             TRIGGER="a \`$EVENT_NAME\` run."
           fi
-          INCREMENT=patch
+          INCREMENT="patch"
           case "$TYPES_BUMP" in major | minor) INCREMENT=$TYPES_BUMP ;; esac
           {
             echo "Automated sync of the generated types from the published \`@anvilco/types\`, which carries the production API's specs. Triggered by $TRIGGER"
