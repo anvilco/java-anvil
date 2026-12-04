@@ -226,4 +226,62 @@ class TypesTest {
     assertEquals("{\"title\":\"Order 1234\"}", new FillPdfRequest(fields).toJson());
     assertEquals(fields, new FillPdfRequest(fields).toMap());
   }
+
+  /** Reaches the protected list readers, which only a subclass can call. */
+  static final class Probe extends com.useanvil.anvil.types.AnvilObject {
+
+    Probe(String json) {
+      super(Json.parseObject(json));
+    }
+
+    java.util.List<OffsetDateTime> dates(String key) {
+      return getDateTimeList(key);
+    }
+
+    java.util.List<Double> doubles(String key) {
+      return getDoubleList(key);
+    }
+
+    java.util.List<Long> longs(String key) {
+      return getLongList(key);
+    }
+  }
+
+  @Test
+  void readsAListOfTimestampsAsTimestamps() {
+    Probe probe = new Probe("{\"at\":[\"2026-01-02T03:04:05Z\",\"2026-02-03T04:05:06Z\"]}");
+
+    java.util.List<OffsetDateTime> read = probe.dates("at");
+
+    assertEquals(2, read.size());
+    assertEquals(OffsetDateTime.parse("2026-01-02T03:04:05Z"), read.get(0));
+  }
+
+  @Test
+  void leavesOutATimestampItCannotRead() {
+    Probe probe = new Probe("{\"at\":[\"2026-01-02T03:04:05Z\",\"whenever\",null]}");
+
+    assertEquals(1, probe.dates("at").size());
+  }
+
+  @Test
+  void readsAListOfFloatsEvenWhenTheJsonHeldWholeNumbers() {
+    // 3 parses as a Long, so a plain cast to Double would throw in the caller's loop
+    Probe probe = new Probe("{\"n\":[1.5,3,-2]}");
+
+    assertEquals(java.util.Arrays.asList(1.5, 3.0, -2.0), probe.doubles("n"));
+  }
+
+  @Test
+  void readsAListOfWholeNumbers() {
+    Probe probe = new Probe("{\"n\":[1,2,3]}");
+
+    assertEquals(java.util.Arrays.asList(1L, 2L, 3L), probe.longs("n"));
+  }
+
+  @Test
+  void readsAnAbsentOrWrongShapedListAsEmpty() {
+    assertTrue(new Probe("{}").dates("at").isEmpty());
+    assertTrue(new Probe("{\"at\":\"not a list\"}").dates("at").isEmpty());
+  }
 }

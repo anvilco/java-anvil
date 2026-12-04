@@ -67,6 +67,10 @@ const RENAMES = {
   File: 'AnvilFile',
 }
 
+// Keyed by the spec's own spelling of a field or an enum value, for the few a Java name cannot
+// be derived from. The generator stops and names the spelling when it needs one of these.
+const MEMBER_RENAMES = {}
+
 // Method names Java, Object, AnvilObject or Payload already own. A field with one of these gets a
 // `Value` suffix and keeps the API's name as its key.
 const RESERVED = new Set([
@@ -107,6 +111,10 @@ function constant (name) {
   return words(name).map((w) => w.toUpperCase()).join('_')
 }
 
+function enumConstant (name) {
+  return MEMBER_RENAMES[name] ?? constant(name)
+}
+
 function singular (name) {
   if (name.endsWith('ies')) return `${name.slice(0, -3)}y`
   if (name.endsWith('ss')) return name
@@ -121,7 +129,15 @@ function className (name) {
 // The API's own spelling is the method name, so the code reads like the API docs. Only a name
 // Java or a base class has taken is changed.
 function methodName (jsonName) {
-  const name = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(jsonName) ? jsonName : pascal(jsonName)
+  const renamed = MEMBER_RENAMES[jsonName]
+  const name = renamed ?? (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(jsonName) ? jsonName : pascal(jsonName))
+  // pascal() cannot fix a name that starts with a digit, which OpenAPI allows
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) {
+    throw new Error(
+      `The schema field ${JSON.stringify(jsonName)} cannot be a Java method name (tried ${JSON.stringify(name)}). `
+      + `Add ${JSON.stringify(jsonName)} to MEMBER_RENAMES with the name it should have.`,
+    )
+  }
   return RESERVED.has(name) ? `${name}Value` : name
 }
 
@@ -436,10 +452,15 @@ class ClassBuilder {
 const SCALARS = {
   String: { javaType: 'String', reader: 'getString' },
   ID: { javaType: 'String', reader: 'getString' },
-  Int: { javaType: 'Long', reader: 'getLong' },
-  Float: { javaType: 'Double', reader: 'getDouble' },
+  Int: { javaType: 'Long', reader: 'getLong', listReader: 'getLongList' },
+  Float: { javaType: 'Double', reader: 'getDouble', listReader: 'getDoubleList' },
   Boolean: { javaType: 'Boolean', reader: 'getBoolean' },
-  Date: { javaType: 'OffsetDateTime', reader: 'getDateTime', imports: ['java.time.OffsetDateTime'] },
+  Date: {
+    javaType: 'OffsetDateTime',
+    reader: 'getDateTime',
+    listReader: 'getDateTimeList',
+    imports: ['java.time.OffsetDateTime'],
+  },
   JSON: { javaType: 'Object', reader: 'getJson' },
   Upload: { javaType: 'Object', reader: 'getJson' },
 }
@@ -472,7 +493,12 @@ function responseField (type, cls, jsonName) {
     }
     const scalar = scalarFor(inner)
     if (scalar.imports) cls.use(...scalar.imports)
-    return { javaType: `List<${scalar.javaType}>`, reader: `getList(${javaString(jsonName)})`, refs: [] }
+    // Why some scalars need a converting reader: AnvilObject#getConvertedList
+    return {
+      javaType: `List<${scalar.javaType}>`,
+      reader: `${scalar.listReader ?? 'getList'}(${javaString(jsonName)})`,
+      refs: [],
+    }
   }
   if (isObjectType(bare)) {
     const name = className(bare.name)
@@ -553,16 +579,24 @@ function generateTypes (schema) {
       ))
       cls.push(`public final class ${name} {`)
       const sections = []
+      const clash = values.find((v) => enumConstant(v.name) === 'VALUES')
+      if (clash) {
+        throw new Error(
+          `The ${name} enum has a value ${JSON.stringify(clash.name)} whose constant is VALUES, `
+          + 'which is the name of the generated list of every value. '
+          + `Add ${JSON.stringify(clash.name)} to MEMBER_RENAMES with the constant it should have.`,
+        )
+      }
       for (const value of values) {
         sections.push([
           ...javadoc(value.description ?? `The {@code ${value.name}} value.`, INDENT),
-          `${INDENT}public static final String ${constant(value.name)} = ${javaString(value.name)};`,
+          `${INDENT}public static final String ${enumConstant(value.name)} = ${javaString(value.name)};`,
         ])
       }
       sections.push([
         ...javadoc('Every value the API accepts, in the order the schema declares them.', INDENT),
         `${INDENT}public static final List<String> VALUES = Collections.unmodifiableList(`,
-        ...wrappedCall(INDENT.repeat(3), 'Arrays.asList(', values.map((v) => constant(v.name)), '));'),
+        ...wrappedCall(INDENT.repeat(3), 'Arrays.asList(', values.map((v) => enumConstant(v.name)), '));'),
       ])
       sections.push([`${INDENT}private ${name}() {`, `${INDENT}}`])
       sections.forEach((block, i) => {
@@ -624,9 +658,10 @@ function generateTypes (schema) {
       const body = cls.lines()
       body[body.findIndex((l) => l.startsWith('public final class'))] =
         `public abstract class ${name} extends AnvilObject {`
-      for (const ref of refs) {
-        if (ref !== publicName) cls.use(`${TYPES_PACKAGE}.${ref}`)
-      }
+      // Every ref, the type's own name included: this class sits in types/generated and the
+      // types it returns are all one package up, so a self-referencing field needs the import
+      // as much as any other. Skipping it used to emit a Java file that would not compile.
+      for (const ref of refs) cls.use(`${TYPES_PACKAGE}.${ref}`)
       if (writeJava(
         path.join(TYPES_GENERATED_DIR, `${name}.java`),
         `${TYPES_PACKAGE}.generated`,

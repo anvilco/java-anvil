@@ -242,6 +242,72 @@ public abstract class AnvilObject {
   }
 
   /**
+   * Reads a list field whose elements need converting, element by element.
+   *
+   * <p>{@link #getList(String)} hands back the parsed JSON as it stands, which is right when the
+   * elements are already the type the getter promises, as for a list of strings. It is wrong for
+   * a list the schema types as timestamps or as floats: the JSON holds text and whole numbers,
+   * so the cast would only fail later, in the caller's own loop, as a {@code ClassCastException}
+   * against a type they never named.
+   *
+   * @param key the API's name for the field
+   * @param convert turns one raw element into the type the getter promises, or null
+   * @param <T> the element type
+   * @return the elements, unmodifiable, with the ones that would not convert left out. Empty when
+   *     the field was absent or is not a list.
+   */
+  protected <T> List<T> getConvertedList(String key, Function<Object, T> convert) {
+    Object value = raw.get(key);
+    if (!(value instanceof List)) {
+      return Collections.emptyList();
+    }
+    List<T> converted = new ArrayList<>();
+    for (Object element : (List<?>) value) {
+      T item = element == null ? null : convert.apply(element);
+      if (item != null) {
+        converted.add(item);
+      }
+    }
+    return Collections.unmodifiableList(converted);
+  }
+
+  /**
+   * Reads a list of timestamps.
+   *
+   * @param key the API's name for the field
+   * @return the timestamps, with any element the JDK cannot read left out
+   */
+  protected List<OffsetDateTime> getDateTimeList(String key) {
+    return getConvertedList(key, element -> {
+      try {
+        return OffsetDateTime.parse(String.valueOf(element));
+      } catch (DateTimeParseException e) {
+        return null;
+      }
+    });
+  }
+
+  /**
+   * Reads a list of floating point numbers.
+   *
+   * @param key the API's name for the field
+   * @return the numbers, with any element that is not one left out
+   */
+  protected List<Double> getDoubleList(String key) {
+    return getConvertedList(key, element -> element instanceof Number ? ((Number) element).doubleValue() : null);
+  }
+
+  /**
+   * Reads a list of whole numbers.
+   *
+   * @param key the API's name for the field
+   * @return the numbers, with any element that is not one left out
+   */
+  protected List<Long> getLongList(String key) {
+    return getConvertedList(key, element -> element instanceof Number ? ((Number) element).longValue() : null);
+  }
+
+  /**
    * Reads a nested object field, building it with its own type.
    *
    * @param key the API's name for the field

@@ -199,6 +199,21 @@ operation that no longer matches the API fails CI rather than a request. It read
 client itself: `./gradlew dumpOperations` prints every operation as JSON, so what is validated is
 exactly what gets sent. This is what catches a typo in a hand-transcribed document.
 
+### When the generator refuses
+
+Two shapes of spec cannot be turned into Java, and the generator stops rather than writing a file
+that will not compile. Both name the spelling that caused it and ask for a `MEMBER_RENAMES` entry
+in `dev/generate-types.mjs`, which is keyed by a field or enum value rather than by a type the way
+`RENAMES` is:
+
+- a field whose name cannot be a Java method name, such as one starting with a digit. GraphQL
+  names cannot start with one, but OpenAPI property names can.
+- an enum value whose constant spells `VALUES`, which is already the name of the generated list
+  of every value.
+
+Adding a scalar whose list elements need converting means giving it a `listReader` in `SCALARS`,
+alongside `Date`, `Float` and `Int`. `AnvilObject#getConvertedList` says why.
+
 ## CI and security
 
 Every action is pinned to a full commit SHA with the tag beside it in a comment, rather than to
