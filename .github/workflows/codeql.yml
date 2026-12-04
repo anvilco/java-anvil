@@ -1,10 +1,7 @@
 name: CodeQL
 
-# `actions` as well as the Java, so the workflow files are scanned for the
+# Scans `actions` as well as the Java, so the workflow files are checked for the
 # injection and permission problems a Java query would never see.
-#
-# `actions` scans the workflow files for the injection and permission problems that
-# a Java query would never see.
 #
 # Code scanning is free on public repositories, and inert while this one is private.
 
