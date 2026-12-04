@@ -7,14 +7,9 @@ name: Sync API Types
 # @anvilco/types: its release workflow sends `anvilco-types-published` here.
 # That dispatch is best-effort with no retry, so the weekly cron is a backstop.
 #
-# @anvilco/types takes a major bump when the API removes or changes a type,
-# field or argument, a minor for additions and a patch for descriptions. The
-# generated types are this library's public API, so a sync across a major is a
-# breaking change here too: the PR says so, its changelog note is marked
-# BREAKING, it is labelled `breaking`, and the GitHub users in the
-# SYNC_BREAKING_REVIEWERS repository variable (comma separated, optional) are
-# asked to review. The bump is worked out from the version dev/package.json
-# pinned before and after the refresh; the dispatch's `bump` can only raise it.
+# The generated types are this library's public API, so a sync across an
+# @anvilco/types major is a breaking change here too. What that changes about
+# the PR is at the TYPES_BUMP step below.
 
 on:
   repository_dispatch:
@@ -23,7 +18,6 @@ on:
     - cron: '0 14 * * 1' # Every Monday at 2pm UTC; 10 to 13 are the other clients
   workflow_dispatch:
 
-# BRANCH is force-pushed, so never let two runs race on it.
 concurrency: sync-api-types
 
 # No scopes by default, so a job added later has to ask for what it needs

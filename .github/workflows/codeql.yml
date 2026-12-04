@@ -1,22 +1,15 @@
 name: CodeQL
 
-# Static analysis of the client and of the workflows themselves. The Java here is
-# worth scanning rather than boilerplate: a hand-written JSON parser, URL handling
-# and multipart assembly are what these queries are built for. The generated types
-# under types/ and payloads/ are field accessors and produce nothing either way.
+# `actions` as well as the Java, so the workflow files are scanned for the
+# injection and permission problems a Java query would never see.
 #
-# `actions` scans the workflow files for the injection and permission problems that
-# a Java query would never see.
-#
-# Code scanning is free on public repositories. This repository is private until
-# java-anvil is released, and until then this workflow has nothing to upload to.
+# Code scanning is free on public repositories, and inert while this one is private.
 
 on:
   pull_request:
   push:
     branches: [main]
   schedule:
-    # Queries improve after code stops changing, so re-scan even in a quiet week
     - cron: '0 15 * * 1'
 
 permissions: {}
