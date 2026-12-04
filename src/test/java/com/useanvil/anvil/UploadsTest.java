@@ -407,7 +407,6 @@ class UploadsTest {
 
   @Test
   void findsAFileNestedInsideAPayload() {
-    // A payload is a map underneath, and a file inside one still has to be pulled out
     Multipart.Extracted extracted = Multipart.extract(Collections.singletonMap(
         "variables",
         new CreateEtchPacketArgs().addFile(new EtchFile()

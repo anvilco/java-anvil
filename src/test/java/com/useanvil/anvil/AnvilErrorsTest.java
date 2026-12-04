@@ -15,22 +15,37 @@ import org.junit.jupiter.api.Test;
 class AnvilErrorsTest {
 
   @Test
-  void keepsOnlyASnippetOfAHugeErrorBody() throws Exception {
-    // The snippet is read off the stream up to its own limit rather than read whole and then
-    // cut down. An error body is one the caller never asked for, and its size is the server's
-    // choice, so holding all of it to show 2000 characters of it is the server's decision to
-    // make about this client's memory.
-    try (MockApi api = new MockApi()) {
-      StringBuilder huge = new StringBuilder();
-      for (int i = 0; i < 400_000; i++) {
-        huge.append("0123456789");
+  void readsOnlyAsFarAsTheSnippetOfAHugeErrorBody() throws Exception {
+    // Asserting the snippet is 2000 characters proves nothing: reading the whole body and
+    // then cutting it down gives the same 2000. What matters is how much came off the wire,
+    // because the size of an error body is the server's choice, not the caller's.
+    byte[] huge = new byte[8 * 1024 * 1024];
+    java.util.Arrays.fill(huge, (byte) 'x');
+    CountingStream body = new CountingStream(huge);
+
+    String snippet = Anvil.snippet(new RestResponse(400, Headers.empty(), body));
+
+    assertEquals(Anvil.ERROR_BODY_LIMIT, snippet.length(), "the snippet is still produced");
+    assertTrue(body.read <= Anvil.ERROR_BODY_LIMIT * 4 + 8192,
+        "read " + body.read + " bytes of an 8MB body to show " + Anvil.ERROR_BODY_LIMIT);
+  }
+
+  /** Counts what was actually pulled off the body. */
+  private static final class CountingStream extends java.io.ByteArrayInputStream {
+
+    private int read;
+
+    CountingStream(byte[] bytes) {
+      super(bytes);
+    }
+
+    @Override
+    public synchronized int read(byte[] buffer, int off, int len) {
+      int n = super.read(buffer, off, len);
+      if (n > 0) {
+        read += n;
       }
-      api.enqueueError(400, "text/plain", huge.toString());
-
-      AnvilRequestException thrown = assertThrows(AnvilRequestException.class,
-          () -> api.client().fillPdf("tmpl", new FillPdfRequest().title("t")));
-
-      assertEquals(2000, thrown.body().length(), "a 4MB body is kept as a 2000 character snippet");
+      return n;
     }
   }
 

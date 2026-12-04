@@ -273,8 +273,10 @@ class TypesTest {
   }
 
   @Test
-  void readsAListOfWholeNumbers() {
-    Probe probe = new Probe("{\"n\":[1,2,3]}");
+  void readsAListOfWholeNumbersEvenWhenOneArrivedWithADecimalPoint() {
+    // [1,2,3] alone would prove nothing: those already parse as Long, so handing the raw list
+    // back would pass too. 2.0 is the element that separates converting from not.
+    Probe probe = new Probe("{\"n\":[1,2.0,3]}");
 
     assertEquals(java.util.Arrays.asList(1L, 2L, 3L), probe.longs("n"));
   }

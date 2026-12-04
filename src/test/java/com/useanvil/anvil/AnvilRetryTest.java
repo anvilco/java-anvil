@@ -273,7 +273,6 @@ class AnvilRetryTest {
 
   @Test
   void carriesOnWhenAListenerThrows() throws Exception {
-    // A listener's own failure is not the request's problem
     try (MockApi api = new MockApi()) {
       api.enqueue(new MockResponse()
               .setResponseCode(429)

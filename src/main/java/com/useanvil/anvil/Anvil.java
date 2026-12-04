@@ -85,7 +85,8 @@ public final class Anvil implements AutoCloseable {
   /** The environment variable an API key is read from when the builder is given none. */
   public static final String API_KEY_ENV = "ANVIL_API_KEY";
 
-  private static final int ERROR_BODY_LIMIT = 2000;
+  // Package-private so a test can assert against it rather than against a literal
+  static final int ERROR_BODY_LIMIT = 2000;
 
   private final String baseUrl;
   private final URI base;
@@ -943,7 +944,7 @@ public final class Anvil implements AutoCloseable {
         text);
   }
 
-  private static String snippet(RestResponse response) {
+  static String snippet(RestResponse response) {
     // Read only as far as the snippet goes. Reading the whole body first and then cutting it
     // down would hold all of it in memory to show 2000 characters of it, and the bodies this
     // runs on are the ones the client did not ask for: a 5xx from a proxy, or an error page.
