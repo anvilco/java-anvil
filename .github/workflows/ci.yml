@@ -1,0 +1,192 @@
+name: Lint and test
+
+# Runs on every pull request and on the default branch. Nothing publishes here:
+# releases are cut from anvilco/package-ops.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The JDK the TESTS run on. 11 is the floor the library compiles against;
+        # the others prove it runs on the LTS releases people are actually on.
+        # Gradle itself always runs on the JDK in .java-version, because Gradle 9
+        # will not start on anything below 17.
+        java: ['11', '17', '21']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Both JDKs are installed, and each is re-exported under a name
+      # gradle.properties can refer to. setup-java's own JAVA_HOME_<major>_<arch>
+      # is not usable directly: the suffix is X64 on pre-installed JDKs, ARM64 from
+      # setup-java v4 and AARCH64 from v6, and Gradle only warns when a named
+      # installation does not resolve, so a wrong guess fails silently and late.
+      - name: Set up the JDK under test
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - run: echo "JDK${{ matrix.java }}=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      - name: Set up the JDK that runs Gradle
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - run: echo "JDK21=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      # Prints every toolchain Gradle found and how. The only cheap way to catch a
+      # name in fromEnv that resolved to nothing, which would otherwise surface as
+      # the suite quietly running on the wrong JDK.
+      - name: Show the toolchains Gradle found
+        run: ./gradlew javaToolchains --no-daemon
+
+      - name: Checkstyle and tests
+        run: ./gradlew build -PtestJava=${{ matrix.java }} --no-daemon
+
+      - name: Upload the test report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-report-java-${{ matrix.java }}
+          path: build/reports/tests/test
+          retention-days: 7
+
+  schema:
+    name: Operations and generated types match the API schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: dev/package-lock.json
+
+      - run: npm ci
+        working-directory: dev
+
+      - name: Setup Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      # Regenerates from the pinned @anvilco/types and fails on any difference,
+      # so a hand edit to a generated file cannot merge, and neither can a bump
+      # without a regenerate.
+      - name: Regenerate and diff
+        run: npm run check:generated
+        working-directory: dev
+
+      # The hand-written queries and mutations are validated against the same schema,
+      # so an operation that no longer matches the API fails here rather than at
+      # request time.
+      - name: Validate the operations
+        run: npm run check:graphql
+        working-directory: dev
+
+  pack-smoke:
+    name: The published package works
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The generated Gradle consumer asks for a Java 11 toolchain, so that JDK has to
+      # be here too, and named: a runner keeps its JDKs in the tool cache, which Gradle
+      # does not scan.
+      - name: Set up the consumer's JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '11'
+      - run: echo "JDK11=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      - name: Setup Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      # Publishes to a scratch repository and builds an app against it with both
+      # Gradle and Maven, so what gets published is exercised rather than just the
+      # source tree. The runners ship Maven; REQUIRE_MAVEN makes a runner that does
+      # not fail rather than skip, so the coverage cannot vanish quietly.
+      - name: Pack and depend on the package
+        run: dev/pack-smoke.sh
+        env:
+          PACK_SMOKE_REQUIRE_MAVEN: '1'
+
+  clean-tree:
+    name: The checks leave the tree clean
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # `./gradlew build` runs the suite on the Java 11 floor, so that JDK has to be
+      # here, same as in the matrix job above.
+      - name: Set up the JDK under test
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '11'
+      - run: echo "JDK11=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      - name: Setup Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      # package-ops refuses a release whose lint and tests changed a tracked
+      # file, so the same thing is checked here, where it is cheap to fix.
+      - name: Build, then check nothing changed
+        run: |
+          ./gradlew build --no-daemon
+          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+            echo "::error::The build changed tracked files:"
+            git status --porcelain --untracked-files=no
+            git diff
+            exit 1
+          fi
