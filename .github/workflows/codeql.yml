@@ -3,7 +3,10 @@ name: CodeQL
 # Scans `actions` as well as the Java, so the workflow files are checked for the
 # injection and permission problems a Java query would never see.
 #
-# Code scanning is free on public repositories, and inert while this one is private.
+# Code scanning is free on public repositories and needs Advanced Security on private
+# ones, where it is off here. The analysis itself runs fine either way, but it has
+# nowhere to upload to, so the job skips until this repository is public rather than
+# failing on the last step.
 
 on:
   pull_request:
@@ -17,11 +20,15 @@ permissions: {}
 jobs:
   analyze:
     name: Analyze ${{ matrix.language }}
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
+      # Private repositories need this on top of security-events, or the upload fails
+      # with "Resource not accessible by integration" after the analysis has succeeded
+      actions: read
     strategy:
       fail-fast: false
       matrix:
