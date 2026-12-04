@@ -120,7 +120,7 @@ class JsonTest {
   void refusesJsonNestedDeeperThanTheLimitRatherThanOverflowingTheStack() {
     // Without a depth cap this is a StackOverflowError, which is an Error rather than a
     // JsonException and so goes straight past any catch a caller writes around the client.
-    String tooDeep = repeated("[", 1001) + repeated("]", 1001);
+    String tooDeep = repeated("[", 256) + repeated("]", 256);
 
     Json.JsonException thrown = assertThrows(Json.JsonException.class, () -> Json.parse(tooDeep));
 
@@ -131,7 +131,7 @@ class JsonTest {
   void parsesJsonNestedRightUpToTheLimit() {
     // The cap is a limit on hostile input, not on anything the API sends, so the boundary
     // itself has to still parse.
-    assertNotNull(Json.parse(repeated("[", 1000) + repeated("]", 1000)));
+    assertNotNull(Json.parse(repeated("[", 255) + repeated("]", 255)));
   }
 
   @Test
@@ -139,7 +139,7 @@ class JsonTest {
     // Writing recurses per level just as parsing does, so the same StackOverflowError argument
     // applies: an Error escapes the JsonException a caller catches.
     Object deep = "leaf";
-    for (int i = 0; i < 1001; i++) {
+    for (int i = 0; i < 256; i++) {
       deep = Collections.singletonList(deep);
     }
     Object tooDeep = deep;

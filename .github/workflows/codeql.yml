@@ -22,6 +22,9 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      # Private repositories need this on top of security-events, or the upload fails
+      # with "Resource not accessible by integration" after the analysis has succeeded
+      actions: read
     strategy:
       fail-fast: false
       matrix:

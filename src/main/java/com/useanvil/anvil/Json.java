@@ -56,8 +56,8 @@ public final class Json {
     return value instanceof Map ? (Map<String, Object>) value : new LinkedHashMap<>();
   }
 
-  /** The deepest a value may nest before {@link #write} refuses it. */
-  private static final int MAX_WRITE_DEPTH = 1000;
+  /** The deepest a value may nest before {@link #write} refuses it, as for reading. */
+  private static final int MAX_WRITE_DEPTH = 255;
 
   /**
    * Writes a value as JSON.
@@ -227,9 +227,11 @@ public final class Json {
 
     // The parser recurses once per level of nesting, so without a cap deep input throws
     // StackOverflowError. That is an Error, not a JsonException, so it goes straight past
-    // every catch a caller writes around this client. Gson and Jackson cap at 1000 levels
-    // for the same reason; real API responses are nowhere near it.
-    private static final int MAX_DEPTH = 1000;
+    // every catch a caller writes around this client.
+    //
+    // 255, the limit Gson uses: a cap only works if the counter is reached before the stack
+    // runs out, and 1000 is not reliably reached on a small thread stack.
+    private static final int MAX_DEPTH = 255;
 
     private final String text;
     private int index;

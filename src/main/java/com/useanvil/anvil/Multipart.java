@@ -76,7 +76,7 @@ final class Multipart {
   }
 
   /** The deepest an operation's variables may nest before extraction refuses them. */
-  private static final int MAX_DEPTH = 1000;
+  private static final int MAX_DEPTH = 255;
 
   @SuppressWarnings("unchecked")
   private static Object walk(

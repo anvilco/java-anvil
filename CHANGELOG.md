@@ -23,10 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mimetype`, and the same upload used twice is sent once. A `mimetype` has to look like one: it
   goes into a multipart header, so an app forwarding a browser's declared type cannot be made to
   write that header itself.
-- Limits on what a response or a payload can do to the client: JSON is refused past 1000 levels
-  of nesting whether it is being read or written, an error body is read only as far as the
-  snippet the exception carries, and a `baseUrl` carrying credentials before the `@` is refused
-  so `toString()` stays safe to log.
+- Limits on what a response or a payload can do to the client: JSON is refused past 255 levels of
+  nesting whether it is being read or written, as are an operation's variables; an error body is
+  read only as far as the snippet the exception carries; and a `baseUrl` carrying credentials
+  before the `@` is refused so `toString()` stays safe to log.
 - `SignatureField` and `Rect` for placing fields on a PDF uploaded with a packet.
 - `onRateLimited`, called when the API rate limits a request and the client retries it.
 - Response queries take their braces or leave them off.
