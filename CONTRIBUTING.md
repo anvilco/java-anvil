@@ -227,8 +227,10 @@ added later asks rather than inherits. Checkouts in CI pass `persist-credentials
 in CI pushes, so the token has no reason to sit in `.git/config` where a later step or a
 dependency's build script could read it.
 
-CodeQL runs on the hand-written Java and on the workflow files. It is free on public
-repositories and does nothing while this one is private.
+CodeQL scans the hand-written Java and the workflow files, and its job skips while this
+repository is private. Its first run analysed both and then failed on the upload with
+`Code Security must be enabled for this repository to use code scanning`; the repository
+reports `code_security: disabled`. The skip ends by itself once the repository is public.
 
 Security reports go through [SECURITY.md](SECURITY.md), not a public issue.
 
