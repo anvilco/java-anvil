@@ -47,9 +47,9 @@ dependencies {
   // No runtime dependencies on purpose: a client library that drags in a JSON
   // parser or an HTTP stack forces its version on every consumer. Requests go
   // through java.net.http.HttpClient and JSON through com.useanvil.anvil.Json.
-  testImplementation platform('org.junit:junit-bom:5.11.4')
+  testImplementation platform('org.junit:junit-bom:5.14.5')
   testImplementation 'org.junit.jupiter:junit-jupiter'
-  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+  testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.1'
   testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -179,7 +179,7 @@ tasks.named('test', Test) {
 }
 
 jacoco {
-  toolVersion = '0.8.12'
+  toolVersion = '0.8.16'
 }
 
 tasks.named('jacocoTestReport') {
