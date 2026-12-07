@@ -24,7 +24,7 @@ ext {
 
 // Which JDK the tests run on. Defaults to the floor, so a plain `./gradlew build`
 // proves the library still runs on the oldest Java the README promises. CI passes
-// 11, 17 and 21 in turn.
+// every LTS from the floor to the newest in turn.
 def testJava = providers.gradleProperty('testJava').map { Integer.parseInt(it) }.orElse(javaRelease)
 
 java {
@@ -163,7 +163,7 @@ tasks.named('test', Test) {
   useJUnitPlatform()
   // Gradle runs on 17 or newer now, so the JDK under test is chosen rather than
   // inherited. `./gradlew build` runs the suite on the floor; CI also passes
-  // -PtestJava=17 and -PtestJava=21.
+  // -PtestJava=17, 21 and 25.
   javaLauncher = javaToolchains.launcherFor {
     languageVersion = testJava.map { JavaLanguageVersion.of(it) }
   }

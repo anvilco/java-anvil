@@ -13,8 +13,8 @@ section exists to prevent:
   `./gradlew javaToolchains` lists what it found. Without it the test task fails saying no
   matching toolchain, rather than quietly testing on the wrong JDK.
 
-`-PtestJava=17` or `-PtestJava=21` runs the suite on one of the others instead. CI runs all
-three, and always with Gradle on the JDK in `.java-version`.
+`-PtestJava=17`, `-PtestJava=21` or `-PtestJava=25` runs the suite on one of the others
+instead. CI runs all four, and always with Gradle on the JDK in `.java-version`.
 
 The library itself is still compiled for Java 11 whichever JDK builds it: `javaRelease` in
 `build.gradle` is the single place that says so, `options.release` enforces it, and
