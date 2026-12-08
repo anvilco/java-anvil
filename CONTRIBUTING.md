@@ -129,6 +129,44 @@ Its rate limiting check bursts past the account's limit and fails if any request
 not just if the burst was slow: the client is supposed to pace requests so the API never has to
 answer 429. It sees them through `onRateLimited`.
 
+### Checking Bearer auth
+
+The `Bearer auth` check SKIPs unless `ANVIL_ACCESS_TOKEN` holds an OAuth access token for the
+same environment. It is the one check an API key cannot cover, and the one place this client
+differs from node-anvil: Anvil's access tokens are JWTs, which go over as `Bearer <token>`
+unencoded, where node-anvil base64s them.
+
+Against **staging or production**, make an OAuth app under Org Settings > OAuth, run the
+authorization code flow, and export the access token it returns:
+
+```sh
+ANVIL_API_KEY=<key> ANVIL_ACCESS_TOKEN=<access token> ./gradlew testClient
+```
+
+Against a **local Anvil**, in the anvil repo:
+
+```sh
+volta run yarn dc:run yarn knex seed:run --specific=6-oauth-client-app.js   # once
+volta run yarn oauth:create                                                 # prints authCode and client_id
+```
+
+Then exchange the auth code, because the `accessToken` that `oauth:create` prints does **not**
+work. `scripts/oauth/create.js` mints it without the `audience` option, so the API answers
+`401: Token audience mismatch`. The token from the exchange carries the right `aud`:
+
+```sh
+curl -sX POST http://localhost:3000/oauth/token -H 'content-type: application/json' \
+  -d '{"grant_type":"authorization_code","code":"<authCode>","client_id":"<client_id>",
+       "client_secret":"<from client_app.client_secret>","redirect_uri":"http://localhost:3000/"}'
+```
+
+```sh
+ANVIL_API_KEY=<local key> ANVIL_ACCESS_TOKEN=<access token> \
+  ANVIL_BASE_URL=http://localhost:3000 ./gradlew testClient
+```
+
+A run with a token reports `24 passed, 0 failed, 0 skipped`.
+
 ## Types
 
 The response types in `src/main/java/com/useanvil/anvil/types/` and the request payloads in
