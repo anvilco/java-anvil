@@ -86,7 +86,6 @@ Anvil anvil = Anvil.builder()
     .requestLimitMs(1000)
     .shareRateLimiter(true)                     // the default
     .userAgent("my-app/1.0")                    // defaults to java-anvil/<version>
-    .httpClient(myHttpClient)                   // e.g. one with a proxy
     .build();
 ```
 
@@ -388,9 +387,10 @@ Use a key from your own organization.
 - **A download that redirects does not carry your API key to the other host.** `downloadDocuments`
   follows the API's redirect to signed storage, and the JDK drops `Authorization`, `Cookie`,
   `Origin`, `Referer` and `Host` when the redirect crosses to another scheme or authority. That is
-  the JDK's behaviour rather than something this client implements, so an `HttpClient` of your own
-  gets it too. A header you add yourself through `RequestOptions` is **not** on that list and does
-  follow the redirect, so put a secret of your own there only if the redirect target may see it.
+  the JDK's behaviour rather than something this client implements, and it holds on both HTTP
+  stacks this library ships: `java.net.http` on Java 11 and up, `HttpURLConnection` on Java 8.
+  A header you add yourself through `RequestOptions` is **not** on that list and does follow the
+  redirect, so put a secret of your own there only if the redirect target may see it.
 - **Casts and welds have no wrapper methods.** python-anvil has `get_cast` and friends; here they
   go through `requestGraphQL`, which takes any operation the API defines (see
   `com.useanvil.anvil.graphql.Operations` for the full list).

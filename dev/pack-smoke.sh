@@ -180,14 +180,9 @@ package app;
 
 import com.useanvil.anvil.Anvil;
 import com.useanvil.anvil.payloads.FillPdfRequest;
-import java.net.http.HttpClient;
-
 public class Main {
   public static void main(String[] args) {
-    // Naming HttpClient without `requires java.net.http` only compiles because the
-    // library declares it `requires transitive`
-    HttpClient http = HttpClient.newHttpClient();
-    Anvil anvil = Anvil.builder().apiKey("pack-smoke").httpClient(http).build();
+    Anvil anvil = Anvil.builder().apiKey("pack-smoke").build();
     System.out.println("The published package works on the module path: "
         + new FillPdfRequest().title("pack-smoke").toJson());
     anvil.close();

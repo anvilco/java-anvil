@@ -257,7 +257,7 @@ class UploadsTest {
         "file", Anvil.prepareGraphQLFile(PDF, "contract.pdf", "application/pdf")));
     Multipart.Body body = Multipart.body("{\"query\":\"x\"}", extracted);
 
-    assertTrue(body.publisher.contentLength() > PDF.length, "a known length avoids chunked encoding");
+    assertTrue(body.source.length() > PDF.length, "a known length avoids chunked encoding");
   }
 
   @Test
@@ -266,7 +266,7 @@ class UploadsTest {
         "file", Anvil.prepareGraphQLFile(new ByteArrayInputStream(PDF), "contract.pdf", null)));
     Multipart.Body body = Multipart.body("{\"query\":\"x\"}", extracted);
 
-    assertEquals(-1, body.publisher.contentLength());
+    assertEquals(-1, body.source.length());
   }
 
   @Test
@@ -275,7 +275,7 @@ class UploadsTest {
         "file", Anvil.prepareGraphQLFile(PDF, "od\"d\nname.pdf", "application/pdf")));
     Multipart.Body body = Multipart.body("{\"query\":\"x\"}", extracted);
 
-    assertTrue(body.publisher.contentLength() > 0);
+    assertTrue(body.source.length() > 0);
   }
 
   @Test

@@ -3,7 +3,6 @@ package com.useanvil.anvil;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
-import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -188,11 +187,11 @@ final class Multipart {
   static final class Body {
 
     final String boundary;
-    final HttpRequest.BodyPublisher publisher;
+    final BodySource source;
 
-    Body(String boundary, HttpRequest.BodyPublisher publisher) {
+    Body(String boundary, BodySource source) {
       this.boundary = boundary;
-      this.publisher = publisher;
+      this.source = source;
     }
 
     String contentType() {
@@ -222,15 +221,11 @@ final class Multipart {
     }
     byte[] closing = bytes("--" + boundary + "--\r\n");
 
-    long length = contentLength(prelude, fileHeaders, extracted.files, closing);
-    HttpRequest.BodyPublisher streaming = HttpRequest.BodyPublishers.ofInputStream(
-        () -> stream(prelude, fileHeaders, extracted.files, closing));
     // A known length lets the request go out with Content-Length rather than chunked, which is
     // what every other Anvil client sends. An upload from a stream has no length to state.
-    HttpRequest.BodyPublisher publisher = length < 0
-        ? streaming
-        : HttpRequest.BodyPublishers.fromPublisher(streaming, length);
-    return new Body(boundary, publisher);
+    long length = contentLength(prelude, fileHeaders, extracted.files, closing);
+    return new Body(boundary, BodySource.ofStreams(
+        () -> stream(prelude, fileHeaders, extracted.files, closing), length));
   }
 
   private static long contentLength(

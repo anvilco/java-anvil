@@ -8,10 +8,9 @@
  */
 module com.useanvil.anvil {
 
-  // Transitive, not a plain requires: Anvil.Builder.httpClient(HttpClient) takes a type from
-  // this module, so a consumer reading that signature needs it too. A plain requires compiles
-  // but warns, and the build treats warnings as errors.
-  requires transitive java.net.http;
+  // Used only by the transport under META-INF/versions/11, which a Java 11 or newer runtime
+  // loads in place of the base one. Not transitive: no public signature exposes a type from it.
+  requires java.net.http;
 
   exports com.useanvil.anvil;
   exports com.useanvil.anvil.errors;

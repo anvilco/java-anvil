@@ -109,16 +109,31 @@ class AnvilBuilderTest {
   }
 
   @Test
-  void sendsRequestsThroughAnHttpClientOfYourOwn() throws Exception {
+  void sendsRequestsThroughATransportOfYourOwn() throws Exception {
     try (MockApi api = new MockApi()) {
       api.enqueueGraphQl("{\"currentUser\":{\"eid\":\"u1\"}}");
-      java.net.http.HttpClient httpClient = java.net.http.HttpClient.newBuilder()
-          .connectTimeout(java.time.Duration.ofSeconds(5))
-          .build();
+      java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+      Transport counting = new Transport() {
+        private final Transport real = Transports.create(java.time.Duration.ofSeconds(5));
 
-      try (Anvil anvil = api.clientBuilder().httpClient(httpClient).build()) {
+        @Override
+        public TransportResponse send(String method, java.net.URI uri,
+            java.util.Map<String, String> headers, BodySource body, java.time.Duration timeout)
+            throws TransportException, InterruptedException {
+          sent.incrementAndGet();
+          return real.send(method, uri, headers, body, timeout);
+        }
+
+        @Override
+        public void close() {
+          real.close();
+        }
+      };
+
+      try (Anvil anvil = api.clientBuilder().transport(counting).build()) {
         assertEquals("u1", anvil.getCurrentUser().eid());
       }
+      assertEquals(1, sent.get(), "the client did not go through the transport it was given");
     }
   }
 

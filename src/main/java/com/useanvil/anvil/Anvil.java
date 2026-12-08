@@ -16,10 +16,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,7 +28,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
  * A client for the Anvil API: fill PDFs, generate PDFs from HTML or Markdown, send documents for
@@ -96,8 +91,7 @@ public final class Anvil implements AutoCloseable {
   private final int maxRetries;
   private final int maxRateLimitRetries;
   private final RateLimiter rateLimiter;
-  private final HttpClient httpClient;
-  private final boolean ownsClient;
+  private final Transport transport;
   private final List<Consumer<RateLimited>> rateLimitedListeners;
 
   private Anvil(Builder builder) {
@@ -126,17 +120,7 @@ public final class Anvil implements AutoCloseable {
 
     this.rateLimitedListeners = Collections.unmodifiableList(new ArrayList<>(builder.rateLimitedListeners));
 
-    if (builder.httpClient != null) {
-      this.httpClient = builder.httpClient;
-      this.ownsClient = false;
-    } else {
-      HttpClient.Builder clientBuilder = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL);
-      if (timeout != null) {
-        clientBuilder.connectTimeout(timeout);
-      }
-      this.httpClient = clientBuilder.build();
-      this.ownsClient = true;
-    }
+    this.transport = builder.transport != null ? builder.transport : Transports.create(timeout);
   }
 
   /**
@@ -445,9 +429,7 @@ public final class Anvil implements AutoCloseable {
     // string literal, which is what someone pasting a body from the API docs means.
     String json = payload == null ? null
         : payload instanceof CharSequence ? payload.toString() : Json.write(payload);
-    Supplier<HttpRequest.BodyPublisher> body = json == null
-        ? () -> HttpRequest.BodyPublishers.noBody()
-        : () -> HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8);
+    BodySource body = json == null ? null : BodySource.ofString(json);
     String contentType = json == null ? null : "application/json";
     return send(method, path, body, contentType, options);
   }
@@ -628,12 +610,12 @@ public final class Anvil implements AutoCloseable {
     RestResponse response;
     if (extracted.hasFiles()) {
       Multipart.Body body = Multipart.body(operationsJson, extracted);
-      response = send("POST", "/graphql", () -> body.publisher, body.contentType(), options);
+      response = send("POST", "/graphql", body.source, body.contentType(), options);
     } else {
       response = send(
           "POST",
           "/graphql",
-          () -> HttpRequest.BodyPublishers.ofString(operationsJson, StandardCharsets.UTF_8),
+          BodySource.ofString(operationsJson),
           "application/json",
           options);
     }
@@ -705,12 +687,7 @@ public final class Anvil implements AutoCloseable {
   /** Releases the HTTP client's connections, if this client made it. */
   @Override
   public void close() {
-    if (ownsClient) {
-      // Java 11's HttpClient has no close(); its connection pool is released when it is collected,
-      // and its selector thread is a daemon. Nothing to do, and the method exists so a
-      // try-with-resources reads the same here as it does in dotnet-anvil.
-      return;
-    }
+    transport.close();
   }
 
   /**
@@ -729,7 +706,7 @@ public final class Anvil implements AutoCloseable {
   private RestResponse send(
       String method,
       String path,
-      Supplier<HttpRequest.BodyPublisher> body,
+      BodySource body,
       String contentType,
       RequestOptions options) {
     URI uri = resolve(path);
@@ -738,14 +715,14 @@ public final class Anvil implements AutoCloseable {
     int attempt = 0;
     int rateLimitRetries = 0;
     while (true) {
-      HttpResponse<InputStream> response = sendOnce(method, uri, body, contentType, requestTimeout, options);
+      TransportResponse response = sendOnce(method, uri, body, contentType, requestTimeout, options);
 
       if (!rateLimiter.hasSetFromResponse()) {
-        rateLimiter.updateFromHeaders(Headers.of(response.headers().map()));
+        rateLimiter.updateFromHeaders(Headers.of(response.headers()));
       }
 
-      int status = response.statusCode();
-      Headers headers = Headers.of(response.headers().map());
+      int status = response.status();
+      Headers headers = Headers.of(response.headers());
 
       if (status == 429) {
         if (maxRateLimitRetries >= 0 && rateLimitRetries >= maxRateLimitRetries) {
@@ -770,34 +747,27 @@ public final class Anvil implements AutoCloseable {
     }
   }
 
-  private HttpResponse<InputStream> sendOnce(
+  private TransportResponse sendOnce(
       String method,
       URI uri,
-      Supplier<HttpRequest.BodyPublisher> body,
+      BodySource body,
       String contentType,
       Duration requestTimeout,
       RequestOptions options) {
+    Map<String, String> headers = new LinkedHashMap<>();
+    headers.put("User-Agent", userAgent);
+    headers.put("Authorization", authHeader);
+    if (contentType != null) {
+      headers.put("Content-Type", contentType);
+    }
+    if (options != null) {
+      // Last write wins, so a caller naming a header the client already set replaces it rather
+      // than sending both and leaving the server to pick which one counts.
+      headers.putAll(options.headerMap());
+    }
+
     int attempt = 0;
     while (true) {
-      HttpRequest.Builder request = HttpRequest.newBuilder(uri)
-          .header("User-Agent", userAgent)
-          .header("Authorization", authHeader)
-          .method(method.toUpperCase(java.util.Locale.ROOT), body.get());
-      if (contentType != null) {
-        request.setHeader("Content-Type", contentType);
-      }
-      if (options != null) {
-        for (Map.Entry<String, String> header : options.headerMap().entrySet()) {
-          // setHeader, not header: header appends, so naming one the client already set
-          // would send both and leave the server to pick. Authorization is the one that
-          // matters, since the client always sets it.
-          request.setHeader(header.getKey(), header.getValue());
-        }
-      }
-      if (requestTimeout != null) {
-        request.timeout(requestTimeout);
-      }
-
       try {
         rateLimiter.acquire();
       } catch (InterruptedException e) {
@@ -806,32 +776,26 @@ public final class Anvil implements AutoCloseable {
       }
 
       try {
-        HttpResponse<InputStream> response =
-            httpClient.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+        TransportResponse response = transport.send(method, uri, headers, body, requestTimeout);
         // The request counted from when it was sent; it counts for another interval from now
         rateLimiter.finish();
         return response;
-      } catch (java.net.http.HttpConnectTimeoutException e) {
-        // The connection never established, so the API cannot have acted on it. That makes
-        // this a connection failure and retryable, unlike a request that was sent and then
-        // timed out waiting for its response.
+      } catch (TransportException e) {
         failed();
-        if (attempt >= maxRetries) {
-          throw new AnvilConnectionException(
-              method + " " + uri + " could not connect within " + requestTimeout.toMillis() + "ms", e);
+        if (e.kind() == TransportException.Kind.READ_TIMEOUT) {
+          // Never retried: the API may already have filled the PDF or sent the packet
+          throw new AnvilTimeoutException(
+              method + " " + uri + " timed out after " + requestTimeout.toMillis() + "ms. The request "
+                  + "may still have been acted on, so it is not retried.",
+              e);
         }
-        sleep(backoffMs(attempt++, null));
-      } catch (HttpTimeoutException e) {
-        failed();
-        // Never retried: the API may already have filled the PDF or sent the packet
-        throw new AnvilTimeoutException(
-            method + " " + uri + " timed out after " + requestTimeout.toMillis() + "ms. The request "
-                + "may still have been acted on, so it is not retried.",
-            e);
-      } catch (IOException e) {
-        failed();
         if (attempt >= maxRetries) {
-          throw new AnvilConnectionException(method + " " + uri + " failed: " + e.getMessage(), e);
+          // A connect timeout never reached the API, so it is reported as a connection failure
+          // rather than a timeout, which is what makes it retryable above.
+          throw e.kind() == TransportException.Kind.CONNECT_TIMEOUT
+              ? new AnvilConnectionException(
+                  method + " " + uri + " could not connect within " + requestTimeout.toMillis() + "ms", e)
+              : new AnvilConnectionException(method + " " + uri + " failed: " + e.getMessage(), e);
         }
         sleep(backoffMs(attempt++, null));
       } catch (InterruptedException e) {
@@ -932,7 +896,7 @@ public final class Anvil implements AutoCloseable {
     return normalized;
   }
 
-  private AnvilRateLimitException rateLimited(int status, Headers headers, HttpResponse<InputStream> response) {
+  private AnvilRateLimitException rateLimited(int status, Headers headers, TransportResponse response) {
     RestResponse wrapped = new RestResponse(status, headers, response.body());
     String text = snippet(wrapped);
     return new AnvilRateLimitException(
@@ -966,7 +930,7 @@ public final class Anvil implements AutoCloseable {
     }
   }
 
-  private static void discard(HttpResponse<InputStream> response) {
+  private static void discard(TransportResponse response) {
     // Until it has been read, the body holds on to its pooled connection
     try (InputStream body = response.body()) {
       byte[] buffer = new byte[8192];
@@ -1258,7 +1222,7 @@ public final class Anvil implements AutoCloseable {
     private long requestLimitMs = RateLimiter.DEFAULT_REQUEST_LIMIT_MS;
     private boolean shareRateLimiter = true;
     private RateLimiter rateLimiter;
-    private HttpClient httpClient;
+    private Transport transport;
     private final List<Consumer<RateLimited>> rateLimitedListeners = new ArrayList<>();
 
     private Builder() {
@@ -1391,15 +1355,10 @@ public final class Anvil implements AutoCloseable {
       return this;
     }
 
-    /**
-     * An HTTP client to send requests with, e.g. one configured with a proxy. The client keeps its
-     * own timeouts; this builder's {@link #timeout(Duration)} still applies per request.
-     *
-     * @param httpClient the HTTP client
-     * @return this builder
-     */
-    public Builder httpClient(HttpClient httpClient) {
-      this.httpClient = httpClient;
+    // Package-private: the HTTP stack is this client's business, and which one is in use depends
+    // on the runtime. Tests inject a fake to exercise failures real sockets make awkward.
+    Builder transport(Transport transport) {
+      this.transport = transport;
       return this;
     }
 

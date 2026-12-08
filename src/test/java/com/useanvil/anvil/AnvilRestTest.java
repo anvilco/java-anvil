@@ -171,12 +171,12 @@ class AnvilRestTest {
       api.enqueueJson("{\"ok\":true}");
       Map<String, Object> payload = Collections.singletonMap("anything", 1);
 
-      try (RestResponse response = api.client().requestRest("PATCH", "api/v1/anything", payload, null)) {
+      try (RestResponse response = api.client().requestRest("PUT", "api/v1/anything", payload, null)) {
         assertEquals(200, response.statusCode());
       }
 
       RecordedRequest request = api.server().takeRequest();
-      assertEquals("PATCH", request.getMethod());
+      assertEquals("PUT", request.getMethod());
       assertEquals("/api/v1/anything", request.getPath(), "a path without a leading slash still resolves");
       assertEquals("{\"anything\":1}", request.getBody().readUtf8());
     }
@@ -249,10 +249,10 @@ class AnvilRestTest {
   @Test
   void followsADownloadRedirectWithoutHandingOverTheCredentials() throws Exception {
     // downloadDocuments really does redirect to signed storage, so this has to work, and the
-    // Authorization header must not go to the other host. The JDK's HttpClient drops it on any
-    // cross-host redirect whatever this client asks for, so this pins the JDK's behaviour rather
-    // than the client's: it is here to catch a JDK or a caller-supplied HttpClient that stops
-    // doing it, which is why no change to this client can make it fail.
+    // Authorization header must not go to the other host. Both HTTP stacks this library ships
+    // drop it on a cross-host redirect whatever this client asks for, so this pins the JDK's
+    // behaviour rather than the client's: it is here to catch a JDK that stops doing it, which
+    // is why no change to this client can make it fail.
     try (MockApi api = new MockApi(); MockApi storage = new MockApi()) {
       storage.enqueueBinary("application/zip", PDF);
       api.enqueue(new okhttp3.mockwebserver.MockResponse()

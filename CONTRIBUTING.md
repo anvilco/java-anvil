@@ -30,9 +30,10 @@ The Gradle wrapper fetches Gradle itself, so nothing else needs installing.
 ./gradlew publishToMavenLocal             # install into ~/.m2 to try from another project
 ```
 
-The library has **no runtime dependencies**: `java.net.http.HttpClient` and the standard library
-only. Keep it that way. A client library that drags in a JSON parser or an HTTP stack forces its
-version on every consumer, which is why `com.useanvil.anvil.Json` exists rather than Jackson.
+The library has **no runtime dependencies**: the standard library only, through `java.net.http`
+on Java 11 and up and `HttpURLConnection` on Java 8. Keep it that way. A client library that
+drags in a JSON parser or an HTTP stack forces its version on every consumer, which is why
+`com.useanvil.anvil.Json` exists rather than Jackson.
 
 The tests mock HTTP with [MockWebServer](https://github.com/square/okhttp/tree/master/mockwebserver)
 and talk to nothing. Four things to know about them:
@@ -45,8 +46,8 @@ and talk to nothing. Four things to know about them:
   deadlock fails fast instead of hanging CI.
 - `AnvilRestTest.followsADownloadRedirectWithoutHandingOverTheCredentials` pins the JDK's
   behaviour rather than this client's, so no change here can make it fail. It is there to catch a
-  JDK, or a caller-supplied `HttpClient`, that stops dropping the `Authorization` header on a
-  cross-host redirect.
+  JDK that stops dropping the `Authorization` header on a cross-host redirect. Both transports
+  were checked against a pair of local servers and behave the same way.
 
 JaCoCo enforces 90% line coverage over the hand-written code. The generated types are excluded:
 they are the generator's output, exercised through the client rather than tested field by field,
