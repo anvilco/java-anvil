@@ -19,6 +19,7 @@ import com.useanvil.anvil.payloads.Rect;
 import com.useanvil.anvil.payloads.SignatureField;
 import com.useanvil.anvil.types.EtchPacket;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 
 public class SignUpload {
 
@@ -32,7 +33,7 @@ public class SignUpload {
       System.exit(1);
     }
     String signerEmail = args[0];
-    Path pdfPath = Path.of(args[1]);
+    Path pdfPath = Paths.get(args[1]);
 
     Anvil anvil = Anvil.builder().apiKey(System.getenv("ANVIL_API_KEY")).build();
 

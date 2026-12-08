@@ -8,15 +8,23 @@ section exists to prevent:
 - **JDK 21 to run the build**, the version in `.java-version`. Gradle 9 refuses to start on
   anything below 17, and Checkstyle 14 needs 21. This is the JDK `./gradlew` itself runs on and
   the one that compiles, javadocs and lints.
-- **JDK 11 installed as well**, because that is the floor the library promises and `./gradlew
+- **JDK 8 installed as well**, because that is the floor the library promises and `./gradlew
   build` runs the tests on it. Gradle finds it by itself from jabba, SDKMAN or a system install;
   `./gradlew javaToolchains` lists what it found. Without it the test task fails saying no
   matching toolchain, rather than quietly testing on the wrong JDK.
 
-`-PtestJava=17`, `-PtestJava=21` or `-PtestJava=25` runs the suite on one of the others
-instead. CI runs all four, and always with Gradle on the JDK in `.java-version`.
+  **On Apple Silicon there is no Temurin 8**: Java 8 predates the platform, so Temurin never
+  shipped a macOS aarch64 build. Use Corretto instead, `jabba install corretto@1.8.0-0`. Linux
+  x64, which is what CI runs, has Temurin 8 as usual.
 
-The library itself is still compiled for Java 11 whichever JDK builds it: `javaRelease` in
+`-PtestJava=11`, `17`, `21` or `25` runs the suite on one of the others instead. CI runs all
+five, and always with Gradle on the JDK in `.java-version`.
+
+Running on the floor by default is deliberate: Java 8 is the only leg that reaches the
+`HttpURLConnection` transport through the client, since every newer runtime loads the
+`java.net.http` one out of `META-INF/versions/11`.
+
+The library itself is still compiled for Java 8 whichever JDK builds it: `javaRelease` in
 `build.gradle` is the single place that says so, `options.release` enforces it, and
 `npm run check:docs` fails if the README or `.anvil/metadata.yml` claims a different number.
 
@@ -288,7 +296,10 @@ README telling people to depend on a version that does not exist.
 What is public: the client's methods, the payload and response types, the exception hierarchy,
 and the generated types. Removing or renaming any of them is a major.
 
-`src/main/java/module-info.java` is the written-down version of that list. The library is a real
+`src/main/moduleInfo/module-info.java` is the written-down version of that list. It sits in a
+source set of its own because a module descriptor cannot be compiled at the Java 8 floor: it is
+built against 11 with the main classes patched in, and packaged under `META-INF/versions/11`,
+where only a Java 9 or newer runtime looks. The library is a real
 JPMS module named `com.useanvil.anvil`, and it exports exactly the six source packages in the table above. Anything
 the client needs but does not intend a consumer to depend on is package-private instead, so a
 class path consumer and a module path consumer can reach the same things. Adding a package means

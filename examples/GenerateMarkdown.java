@@ -12,6 +12,7 @@ import com.useanvil.anvil.payloads.GenerateMarkdownPdfRequestData;
 import com.useanvil.anvil.payloads.GenerateMarkdownPdfRequestDataTable;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 
 public class GenerateMarkdown {
@@ -34,7 +35,7 @@ public class GenerateMarkdown {
                     Arrays.asList("4x Large Widgets", "4", "$40.00"),
                     Arrays.asList("10x Medium Widgets", "10", "$100.00"))))));
 
-    Path output = Path.of("generate-markdown.output.pdf");
+    Path output = Paths.get("generate-markdown.output.pdf");
     Files.write(output, pdf);
     System.out.println("Wrote " + output + " (" + pdf.length + " bytes)");
   }

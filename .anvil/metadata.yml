@@ -6,7 +6,7 @@
 supported: false
 packageManagerInstall:
   - implementation 'com.useanvil:java-anvil:0.1.0'
-requirements: Java 11 or later
+requirements: Java 8 or later
 languages:
   - key: java
     label: Java

@@ -24,11 +24,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The JDK the TESTS run on. 11 is the floor the library compiles against;
-        # the others prove it runs on the LTS releases people are actually on.
+        # The JDK the TESTS run on. 8 is the floor the library compiles against and
+        # the only leg that exercises the HttpURLConnection transport through the
+        # client; the others prove it runs on the LTS releases people are actually
+        # on, and load the java.net.http one out of META-INF/versions/11.
         # Gradle itself always runs on the JDK in .java-version, because Gradle 9
         # will not start on anything below 17.
-        java: ['11', '17', '21', '25']
+        java: ['8', '11', '17', '21', '25']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,15 +126,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # The generated Gradle consumer asks for a Java 11 toolchain, so that JDK has to
-      # be here too, and named: a runner keeps its JDKs in the tool cache, which Gradle
-      # does not scan.
+      # The generated consumer asks for a Java 8 toolchain, the floor a published
+      # artifact has to work on, so that JDK has to be here too, and named: a runner
+      # keeps its JDKs in the tool cache, which Gradle does not scan.
       - name: Set up the consumer's JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '11'
-      - run: echo "JDK11=$JAVA_HOME" >> "$GITHUB_ENV"
+          java-version: '8'
+      - run: echo "JDK8=$JAVA_HOME" >> "$GITHUB_ENV"
 
       - name: Setup Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -161,14 +163,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # `./gradlew build` runs the suite on the Java 11 floor, so that JDK has to be
+      # `./gradlew build` runs the suite on the Java 8 floor, so that JDK has to be
       # here, same as in the matrix job above.
       - name: Set up the JDK under test
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '11'
-      - run: echo "JDK11=$JAVA_HOME" >> "$GITHUB_ENV"
+          java-version: '8'
+      - run: echo "JDK8=$JAVA_HOME" >> "$GITHUB_ENV"
 
       - name: Setup Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

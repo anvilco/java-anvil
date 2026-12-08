@@ -14,9 +14,9 @@ const SRC = path.join(root, 'src', 'main', 'java')
 
 // Names from the JDK, or locals a snippet declares itself, rather than from this library
 const KNOWN_OUTSIDE = new Set([
-  'builder', 'build', 'write', 'of', 'getenv', 'newBuilder', 'ofSeconds', 'ofMillis', 'println',
-  'getMessage', 'singletonMap', 'asList', 'copyOf', 'readAllBytes',
-  'Map', 'Path', 'Files', 'Duration', 'System', 'String', 'InputStream', 'Arrays', 'List',
+  'builder', 'build', 'write', 'of', 'get', 'put', 'getenv', 'newBuilder', 'ofSeconds',
+  'ofMillis', 'println', 'getMessage', 'singletonMap', 'asList', 'copyOf', 'readAllBytes',
+  'Map', 'Path', 'Paths', 'Files', 'Duration', 'System', 'String', 'InputStream', 'Arrays', 'List',
   'Collections', 'LinkedHashMap', 'Integer', 'Boolean', 'Object', 'IllegalArgumentException',
   'RuntimeException', 'Exception',
 ])

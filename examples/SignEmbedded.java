@@ -20,6 +20,7 @@ import com.useanvil.anvil.types.EtchPacket;
 import com.useanvil.anvil.types.Signer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 
 public class SignEmbedded {
 
@@ -66,7 +67,7 @@ public class SignEmbedded {
     // 4. Download the packet's documents as a zip. Once everyone has signed, these
     // are the signed versions
     if (current.documentGroup() != null) {
-      Path output = Path.of("documents.zip");
+      Path output = Paths.get("documents.zip");
       anvil.downloadDocumentsToFile(current.documentGroup().eid(), output);
       System.out.println("Documents saved to " + output + " (" + Files.size(output) + " bytes)");
     }

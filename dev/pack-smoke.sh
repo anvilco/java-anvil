@@ -97,18 +97,18 @@ repositories { maven { url = uri('$REPO') } }
 dependencies { implementation '$GROUP:java-anvil:$VERSION' }
 // A toolchain, not sourceCompatibility: this consumer is built by the same wrapper,
 // which now runs on the build JDK, so without one it would quietly stop being a
-// Java 11 consumer and stop proving the library is usable from Java 11 at all.
-java { toolchain { languageVersion = JavaLanguageVersion.of(11) } }
+// floor consumer and stop proving the library is usable from Java 8 at all.
+java { toolchain { languageVersion = JavaLanguageVersion.of(8) } }
 application { mainClass = 'PackSmoke' }
 GRADLE
 # --project-dir means this build reads its own directory's gradle.properties, not the
-# library's, so the Java 11 toolchain it asks for has to be findable some other way.
+# library's, so the Java 8 toolchain it asks for has to be findable some other way.
 # Locally Gradle auto-detects jabba, SDKMAN and the like; on a CI runner the JDKs are
-# in the tool cache, which it does not scan, so the workflow exports JDK11 and it is
+# in the tool cache, which it does not scan, so the workflow exports JDK8 and it is
 # named here. -D, not -P: Gradle 9.1 deprecated -P for toolchain settings.
 TOOLCHAINS=""
-if [ -n "${JDK11:-}" ]; then
-  TOOLCHAINS="-Dorg.gradle.java.installations.fromEnv=JDK11"
+if [ -n "${JDK8:-}" ]; then
+  TOOLCHAINS="-Dorg.gradle.java.installations.fromEnv=JDK8"
 fi
 # shellcheck disable=SC2086 # deliberately unquoted: empty means pass no flag at all
 "$ROOT/gradlew" --quiet --console=plain $TOOLCHAINS --project-dir "$OUT/gradle" run
@@ -136,7 +136,7 @@ else
   <artifactId>pack-smoke</artifactId>
   <version>1.0.0</version>
   <properties>
-    <maven.compiler.release>11</maven.compiler.release>
+    <maven.compiler.release>8</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
   <repositories>

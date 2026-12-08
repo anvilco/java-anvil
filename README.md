@@ -23,7 +23,7 @@ call returns the same fields whichever one you use.
 
 ## Installation
 
-Requires Java 11 or later. No runtime dependencies.
+Requires Java 8 or later. No runtime dependencies.
 
 Gradle:
 
@@ -53,18 +53,23 @@ Maven:
 import com.useanvil.anvil.Anvil;
 import com.useanvil.anvil.payloads.FillPdfRequest;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 Anvil anvil = Anvil.builder()
     .apiKey(System.getenv("ANVIL_API_KEY"))
     .build();
 
+Map<String, Object> data = new LinkedHashMap<>();
+data.put("name", "Sally Jones");
+data.put("email", "sally@example.com");
+
 byte[] pdf = anvil.fillPdf("05xXsZko33JIO6aq5Pnr", new FillPdfRequest()
     .title("Order 1234")
-    .data(Map.of("name", "Sally Jones", "email", "sally@example.com")));
+    .data(data));
 
-Files.write(Path.of("filled.pdf"), pdf);
+Files.write(Paths.get("filled.pdf"), pdf);
 ```
 
 One client holds one environment and one set of credentials. It is safe to use from several
@@ -153,7 +158,7 @@ The three methods for each binary endpoint are the same request with a different
 
 ```java
 byte[] pdf = anvil.fillPdf(templateId, payload);                        // in memory
-Path saved = anvil.fillPdfToFile(templateId, payload, Path.of("a.pdf")); // straight to disk
+Path saved = anvil.fillPdfToFile(templateId, payload, Paths.get("a.pdf")); // straight to disk
 
 try (RestResponse response = anvil.fillPdfResponse(templateId, payload, null)) {
   InputStream stream = response.stream();                                // streamed
@@ -184,7 +189,7 @@ A GraphQL operation can carry files three ways. All three go in as an Etch file'
 A file is streamed rather than read into memory:
 
 ```java
-new EtchFile().id("contract").file(Anvil.prepareGraphQLFile(Path.of("contract.pdf")));
+new EtchFile().id("contract").file(Anvil.prepareGraphQLFile(Paths.get("contract.pdf")));
 new EtchFile().id("contract").file(Anvil.prepareGraphQLFile(bytes, "contract.pdf", "application/pdf"));
 new EtchFile().id("contract").file(Anvil.prepareGraphQLFile(inputStream, "contract.pdf", "application/pdf"));
 ```
@@ -223,7 +228,7 @@ packet does not, so say where the signer signs:
 ```java
 new EtchFile()
     .id("uploadedPdf")
-    .file(Anvil.prepareGraphQLFile(Path.of("contract.pdf")))
+    .file(Anvil.prepareGraphQLFile(Paths.get("contract.pdf")))
     .addField(new SignatureField()
         .id("signature1")
         .type(SignatureField.TYPE_SIGNATURE)
@@ -311,7 +316,7 @@ A payload is built field by field, and only the fields you set are sent:
 new FillPdfRequest()
     .title("Order 1234")
     .fontSize(10)
-    .data(Map.of("name", "Sally Jones"))
+    .data(Collections.singletonMap("name", "Sally Jones"))
     .set("somethingNew", true);     // anything the API takes that this client does not declare yet
 ```
 
@@ -391,6 +396,12 @@ Use a key from your own organization.
   stacks this library ships: `java.net.http` on Java 11 and up, `HttpURLConnection` on Java 8.
   A header you add yourself through `RequestOptions` is **not** on that list and does follow the
   redirect, so put a secret of your own there only if the redirect target may see it.
+- **On Java 8 the client uses a different HTTP stack, and one method is unavailable.** The jar is
+  multi-release: Java 11 and up load a transport built on `java.net.http`, Java 8 falls back to
+  `HttpURLConnection`. Everything this README documents behaves the same on both. The differences
+  are that Java 8 gets HTTP/1.1 rather than HTTP/2 and simpler connection reuse, and that
+  `requestRest` cannot send `PATCH` there, because `HttpURLConnection` has no way to; it throws
+  naming the fix rather than failing obscurely. No Anvil REST endpoint uses `PATCH`.
 - **Casts and welds have no wrapper methods.** python-anvil has `get_cast` and friends; here they
   go through `requestGraphQL`, which takes any operation the API defines (see
   `com.useanvil.anvil.graphql.Operations` for the full list).

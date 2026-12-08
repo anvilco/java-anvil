@@ -10,6 +10,7 @@ import com.useanvil.anvil.Anvil;
 import com.useanvil.anvil.payloads.FillPdfRequest;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -55,7 +56,7 @@ public class Fill {
         .textColor("#333333")
         .data(data));
 
-    Path output = Path.of("fill-output.pdf");
+    Path output = Paths.get("fill-output.pdf");
     Files.write(output, pdf);
     System.out.println("Filled " + PDF_TEMPLATE_ID + " and saved the PDF to " + output
         + " (" + pdf.length + " bytes)");

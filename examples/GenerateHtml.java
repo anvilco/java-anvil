@@ -12,6 +12,7 @@ import com.useanvil.anvil.payloads.GenerateHtmlPdfRequestData;
 import com.useanvil.anvil.payloads.PageOptions;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 
 public class GenerateHtml {
 
@@ -31,7 +32,7 @@ public class GenerateHtml {
         // The page the PDF is printed on. Left out, the API uses US Letter
         .page(new PageOptions().width("8.5in").height("11in").margin("60px")));
 
-    Path output = Path.of("generate-html.output.pdf");
+    Path output = Paths.get("generate-html.output.pdf");
     Files.write(output, pdf);
     System.out.println("Wrote " + output + " (" + pdf.length + " bytes)");
   }

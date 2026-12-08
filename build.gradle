@@ -16,7 +16,8 @@ ext {
   // is compiled against. Mirrored in README and .anvil/metadata.yml, which
   // dev/check-docs.mjs checks. Not the same thing as .java-version, which is the
   // JDK that runs this build, and which Gradle 9 will not let be lower than 17.
-  javaRelease = 11
+  // Java 11 and newer get the better transport out of META-INF/versions/11.
+  javaRelease = 8
   // The JDK that compiles, javadocs and lints. 21 because Checkstyle 14 is the
   // first release whose grammar can parse a module declaration, and it needs 21.
   buildJdk = 21
@@ -31,7 +32,7 @@ java {
   // Gradle 9 refuses to run on a JDK below 17, so the JDK that launches the build is
   // no longer the floor the library targets. Pinning the toolchain keeps javac,
   // javadoc and checkstyle identical whichever JDK started Gradle; `options.release`
-  // below is what still fixes the bytecode and the API surface at Java 11.
+  // below is what still fixes the bytecode and the API surface at the floor.
   toolchain {
     languageVersion = JavaLanguageVersion.of(buildJdk)
   }
@@ -54,6 +55,13 @@ dependencies {
 }
 
 sourceSets {
+  // module-info.java cannot be compiled at the Java 8 floor, so it lives on its own, is built
+  // against 11 with the main classes patched in so its exported packages resolve, and is
+  // packaged under META-INF/versions/11 with the rest. Java 8 ignores it; 11 and up read it.
+  moduleInfo {
+    java.srcDirs = ['src/main/moduleInfo']
+  }
+
   // The Java 11 half of the multi-release jar, and the one source set here that IS published.
   // Compiled against Java 11 and packaged under META-INF/versions/11, where a Java 11 or newer
   // JVM prefers these over the base classes of the same name. Java 8 never looks there.
@@ -90,7 +98,9 @@ configurations {
 tasks.withType(JavaCompile).configureEach {
   options.encoding = 'UTF-8'
   options.release = javaRelease
-  options.compilerArgs << '-Xlint:all' << '-Werror'
+  // -options is off because targeting 8 warns that 8 is obsolete, and -Werror would
+  // turn that into a build failure for as long as 8 is the floor.
+  options.compilerArgs << '-Xlint:all,-options' << '-Werror'
 }
 
 // The one source set that is NOT built for the floor: it exists precisely because it uses
@@ -98,6 +108,19 @@ tasks.withType(JavaCompile).configureEach {
 // otherwise pin it to `javaRelease` like everything else.
 tasks.named('compileJava11Java') {
   options.release = 11
+}
+
+tasks.named('compileModuleInfoJava') {
+  dependsOn tasks.named('classes')
+  options.release = 11
+  def mainClasses = sourceSets.main.output.classesDirs
+  classpath = files()
+  options.compilerArgs.addAll([
+    // The descriptor names packages whose classes are compiled elsewhere, so they are patched
+    // into the module for this compilation or every `exports` fails as an empty package.
+    '--patch-module', "com.useanvil.anvil=${mainClasses.asPath}",
+    '--module-path', configurations.compileClasspath.asPath,
+  ])
 }
 
 // The examples are written for a reader, not for -Werror: they call methods
@@ -122,6 +145,9 @@ tasks.withType(AbstractArchiveTask).configureEach {
 
 tasks.named('jar') {
   from(sourceSets.java11.output) {
+    into 'META-INF/versions/11'
+  }
+  from(sourceSets.moduleInfo.output) {
     into 'META-INF/versions/11'
   }
   manifest {
