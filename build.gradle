@@ -53,9 +53,17 @@ dependencies {
   testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// examples/ and test-client/ are compiled by CI but never published: they are
-// documentation and a live smoke test, not part of the library.
 sourceSets {
+  // The Java 11 half of the multi-release jar, and the one source set here that IS published.
+  // Compiled against Java 11 and packaged under META-INF/versions/11, where a Java 11 or newer
+  // JVM prefers these over the base classes of the same name. Java 8 never looks there.
+  java11 {
+    java.srcDirs = ['src/main/java11']
+    compileClasspath += sourceSets.main.output
+  }
+
+  // examples/ and test-client/ are compiled by CI but never published: they are
+  // documentation and a live smoke test, not part of the library.
   examples {
     java.srcDirs = ['examples']
     compileClasspath += sourceSets.main.output
@@ -85,6 +93,13 @@ tasks.withType(JavaCompile).configureEach {
   options.compilerArgs << '-Xlint:all' << '-Werror'
 }
 
+// The one source set that is NOT built for the floor: it exists precisely because it uses
+// java.net.http, which is Java 11 and up. Set after the withType block above, which would
+// otherwise pin it to `javaRelease` like everything else.
+tasks.named('compileJava11Java') {
+  options.release = 11
+}
+
 // The examples are written for a reader, not for -Werror: they call methods
 // whose generics the compiler cannot always see through.
 tasks.named('compileExamplesJava') {
@@ -106,8 +121,14 @@ tasks.withType(AbstractArchiveTask).configureEach {
 }
 
 tasks.named('jar') {
+  from(sourceSets.java11.output) {
+    into 'META-INF/versions/11'
+  }
   manifest {
     attributes(
+      // Without this the JVM ignores META-INF/versions entirely and every runtime gets the
+      // base classes, which is a silent fallback rather than an error.
+      'Multi-Release': 'true',
       'Implementation-Title': 'java-anvil',
       'Implementation-Version': project.version,
       // Ignored by the JDK now that the jar carries a real module-info.class naming the
@@ -161,6 +182,9 @@ tasks.named('checkstyleExamples') { enabled = false }
 
 tasks.named('test', Test) {
   useJUnitPlatform()
+  // Against the JAR, not sourceSets.main.output: META-INF/versions means nothing outside a jar.
+  dependsOn tasks.named('jar')
+  classpath = sourceSets.test.runtimeClasspath - sourceSets.main.output + files(tasks.named('jar'))
   // Gradle runs on 17 or newer now, so the JDK under test is chosen rather than
   // inherited. `./gradlew build` runs the suite on the floor; CI also passes
   // -PtestJava=17, 21 and 25.
@@ -198,16 +222,43 @@ def handWrittenAmongGenerated = [
   'com/useanvil/anvil/types/EtchPacket.class',
   'com/useanvil/anvil/payloads/Payload*.class',
 ]
-def coveredClasses = files(sourceSets.main.output.classesDirs.collect {
-  fileTree(dir: it, exclude: [
-    'com/useanvil/anvil/types/**',
-    'com/useanvil/anvil/payloads/**',
-    'com/useanvil/anvil/graphql/Operations.class',
-    'com/useanvil/anvil/Version.class',
-  ])
-} + sourceSets.main.output.classesDirs.collect {
-  fileTree(dir: it, include: handWrittenAmongGenerated)
+def generatedExcludes = [
+  'com/useanvil/anvil/types/**',
+  'com/useanvil/anvil/payloads/**',
+  'com/useanvil/anvil/graphql/Operations.class',
+  'com/useanvil/anvil/Version.class',
+]
+
+// The class names the multi-release jar carries twice, derived from the java11 sources so the
+// list cannot drift from whatever is actually overridden there.
+def versionedClassPatterns = sourceSets.java11.java.srcDirs.collectMany { dir ->
+  dir.exists()
+      ? project.fileTree(dir).matching { include '**/*.java' }.files.collect { file ->
+          dir.toPath().relativize(file.toPath()).toString().replace('.java', '*.class')
+        }
+      : []
+}
+
+def coveredClasses = files(providers.provider {
+  // On Java 11 and up the versioned bytecode is what executed, so that is the copy to analyse.
+  // On the Java 8 leg the base copy is the one that ran.
+  boolean versionedRan = testJava.get() >= 11
+  def base = sourceSets.main.output.classesDirs.collect {
+    fileTree(dir: it, exclude: generatedExcludes + (versionedRan ? versionedClassPatterns : []))
+  }
+  def handWritten = sourceSets.main.output.classesDirs.collect {
+    fileTree(dir: it, include: handWrittenAmongGenerated)
+  }
+  def versioned = versionedRan
+      ? sourceSets.java11.output.classesDirs.collect { fileTree(dir: it) }
+      : []
+  base + handWritten + versioned
 })
+
+// Same class model as the verification task below.
+tasks.named('jacocoTestReport') {
+  classDirectories.setFrom(coveredClasses)
+}
 
 tasks.named('jacocoTestCoverageVerification') {
   dependsOn tasks.named('test')
