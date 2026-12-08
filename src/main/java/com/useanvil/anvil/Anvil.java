@@ -402,7 +402,8 @@ public final class Anvil implements AutoCloseable {
   /**
    * Sends any request to the REST API, for an endpoint this client does not wrap.
    *
-   * @param method the HTTP method
+   * @param method the HTTP method. On Java 8, {@code PATCH} is the one this cannot send; see
+   *     {@link #requestRest(String, String, Object, RequestOptions)}
    * @param path a path like {@code /api/v1/fill/abc123.pdf}, or a full URL on this client's base
    *     URL
    * @return the response, which you close
@@ -418,7 +419,11 @@ public final class Anvil implements AutoCloseable {
    * content type: a request with no body at all gets refused for the content type rather than for
    * the field that is actually missing, which is a worse error to read.
    *
-   * @param method the HTTP method
+   * <p>On Java 8 this cannot send {@code PATCH}, and throws {@link IllegalArgumentException}
+   * saying so. The Java 8 HTTP stack has no way to send that method, and no Anvil REST endpoint
+   * uses it. Every other method works on both. Java 11 and newer have no such limit.
+   *
+   * @param method the HTTP method, any the API takes, except {@code PATCH} on Java 8
    * @param path a path, or a full URL on this client's base URL
    * @param payload a payload, a map, or null for no body
    * @param options anything to change about this request
