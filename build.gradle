@@ -319,7 +319,13 @@ tasks.register('dumpOperations', JavaExec) {
 tasks.register('example', JavaExec) {
   group = 'application'
   description = 'Runs one of the examples: ./gradlew example -Pname=Fill'
-  classpath = sourceSets.examples.runtimeClasspath
+  // Against the jar, for the same reason the suite is: on the class directories every runtime
+  // gets the base transport, so this would exercise one no Java 11 consumer ever loads.
+  dependsOn tasks.named('jar')
+  classpath = sourceSets.examples.runtimeClasspath - sourceSets.main.output + files(tasks.named('jar'))
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = testJava.map { JavaLanguageVersion.of(it) }
+  }
   mainClass = providers.gradleProperty('name').orElse('Fill')
   environment System.getenv()
   // Passing the whole environment through makes every variable in it a configuration
@@ -333,7 +339,14 @@ tasks.register('example', JavaExec) {
 tasks.register('testClient', JavaExec) {
   group = 'verification'
   description = 'Runs the integration test client against a real Anvil environment'
-  classpath = sourceSets.testClient.runtimeClasspath
+  // Against the jar, so a live run exercises whichever transport the runtime actually picks.
+  // -PtestJava=8 runs it through HttpURLConnection, which is the only way to put a real API
+  // call through that transport.
+  dependsOn tasks.named('jar')
+  classpath = sourceSets.testClient.runtimeClasspath - sourceSets.main.output + files(tasks.named('jar'))
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = testJava.map { JavaLanguageVersion.of(it) }
+  }
   mainClass = 'TestClient'
   // Passed through so the client can be pointed at staging, local or production
   environment System.getenv()

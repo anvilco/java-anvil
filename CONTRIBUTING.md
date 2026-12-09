@@ -111,6 +111,11 @@ runner without Maven fails instead of quietly losing the coverage.
 ANVIL_API_KEY=<your staging API key> ./gradlew testClient
 ```
 
+It runs against the built jar, so it loads whichever transport the JDK running it would really
+get. `-PtestJava=8` puts a live run through `HttpURLConnection`, which is the only way to send a
+real API call over the Java 8 transport; without it you are testing `java.net.http`. `example`
+works the same way.
+
 | Variable | Required | What it does |
 | --- | --- | --- |
 | `ANVIL_API_KEY` | yes | an API key for the environment being tested |
