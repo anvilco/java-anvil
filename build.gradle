@@ -1,0 +1,425 @@
+plugins {
+  id 'java-library'
+  id 'maven-publish'
+  id 'signing'
+  id 'checkstyle'
+  id 'jacoco'
+}
+
+group = 'com.useanvil'
+description = 'Java client for the Anvil API: PDF filling, PDF generation and e-signatures'
+
+// The version comes from gradle.properties, the one place it lives.
+
+ext {
+  // The lowest Java a CONSUMER needs: the bytecode level and the API the library
+  // is compiled against. Mirrored in README and .anvil/metadata.yml, which
+  // dev/check-docs.mjs checks. Not the same thing as .java-version, which is the
+  // JDK that runs this build, and which Gradle 9 will not let be lower than 17.
+  // Java 11 and newer get the better transport out of META-INF/versions/11.
+  javaRelease = 8
+  // The JDK that compiles, javadocs and lints. 21 because Checkstyle 14 is the
+  // first release whose grammar can parse a module declaration, and it needs 21.
+  buildJdk = 21
+}
+
+// Which JDK the tests run on. Defaults to the floor, so a plain `./gradlew build`
+// proves the library still runs on the oldest Java the README promises. CI passes
+// every LTS from the floor to the newest in turn.
+def testJava = providers.gradleProperty('testJava').map { Integer.parseInt(it) }.orElse(javaRelease)
+
+java {
+  // Gradle 9 refuses to run on a JDK below 17, so the JDK that launches the build is
+  // no longer the floor the library targets. Pinning the toolchain keeps javac,
+  // javadoc and checkstyle identical whichever JDK started Gradle; `options.release`
+  // below is what still fixes the bytecode and the API surface at the floor.
+  toolchain {
+    languageVersion = JavaLanguageVersion.of(buildJdk)
+  }
+  withJavadocJar()
+  withSourcesJar()
+}
+
+repositories {
+  mavenCentral()
+}
+
+dependencies {
+  // No runtime dependencies on purpose: a client library that drags in a JSON
+  // parser or an HTTP stack forces its version on every consumer. Requests go
+  // through whichever Transport the runtime selects, JSON through Json.
+  testImplementation platform('org.junit:junit-bom:5.14.5')
+  testImplementation 'org.junit.jupiter:junit-jupiter'
+  testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.1'
+  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+sourceSets {
+  // module-info.java cannot be compiled at the Java 8 floor, so it lives on its own, is built
+  // against 11 with the main classes patched in so its exported packages resolve, and is
+  // packaged under META-INF/versions/11 with the rest. Java 8 ignores it; 11 and up read it.
+  moduleInfo {
+    java.srcDirs = ['src/main/moduleInfo']
+  }
+
+  // The Java 11 half of the multi-release jar, and the one source set here that IS published.
+  // Compiled against Java 11 and packaged under META-INF/versions/11, where a Java 11 or newer
+  // JVM prefers these over the base classes of the same name. Java 8 never looks there.
+  java11 {
+    java.srcDirs = ['src/main/java11']
+    compileClasspath += sourceSets.main.output
+  }
+
+  // examples/ and test-client/ are compiled by CI but never published: they are
+  // documentation and a live smoke test, not part of the library.
+  examples {
+    java.srcDirs = ['examples']
+    compileClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output
+  }
+  testClient {
+    java.srcDirs = ['test-client']
+    compileClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output
+  }
+  dumpOperations {
+    java.srcDirs = ['dev/dump-operations']
+    compileClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output
+  }
+}
+
+configurations {
+  examplesImplementation.extendsFrom implementation
+  testClientImplementation.extendsFrom implementation
+  dumpOperationsImplementation.extendsFrom implementation
+}
+
+tasks.withType(JavaCompile).configureEach {
+  options.encoding = 'UTF-8'
+  options.release = javaRelease
+  // -options is off because targeting 8 warns that 8 is obsolete, and -Werror would
+  // turn that into a build failure for as long as 8 is the floor.
+  options.compilerArgs << '-Xlint:all,-options' << '-Werror'
+}
+
+// The one source set that is NOT built for the floor: it exists precisely because it uses
+// java.net.http, which is Java 11 and up. Set after the withType block above, which would
+// otherwise pin it to `javaRelease` like everything else.
+tasks.named('compileJava11Java') {
+  options.release = 11
+}
+
+tasks.named('compileModuleInfoJava') {
+  dependsOn tasks.named('classes')
+  options.release = 11
+  def mainClasses = sourceSets.main.output.classesDirs
+  classpath = files()
+  options.compilerArgs.addAll([
+    // The descriptor names packages whose classes are compiled elsewhere, so they are patched
+    // into the module for this compilation or every `exports` fails as an empty package.
+    '--patch-module', "com.useanvil.anvil=${mainClasses.asPath}",
+    '--module-path', configurations.compileClasspath.asPath,
+  ])
+}
+
+// The examples are written for a reader, not for -Werror: they call methods
+// whose generics the compiler cannot always see through.
+tasks.named('compileExamplesJava') {
+  options.compilerArgs = ['-Xlint:none']
+}
+
+tasks.withType(Javadoc).configureEach {
+  options.encoding = 'UTF-8'
+  options.addStringOption('Xdoclint:all,-missing', '-quiet')
+}
+
+// A published jar should be verifiable against the tag it was built from. Gradle 9 makes
+// this the default, so these two lines are now redundant; they stay because they say the
+// jar is meant to be reproducible, which a default does not, and because a default can
+// move again.
+tasks.withType(AbstractArchiveTask).configureEach {
+  preserveFileTimestamps = false
+  reproducibleFileOrder = true
+}
+
+tasks.named('jar') {
+  from(sourceSets.java11.output) {
+    into 'META-INF/versions/11'
+  }
+  from(sourceSets.moduleInfo.output) {
+    into 'META-INF/versions/11'
+  }
+  manifest {
+    attributes(
+      // Without this the JVM ignores META-INF/versions entirely and every runtime gets the
+      // base classes, which is a silent fallback rather than an error.
+      'Multi-Release': 'true',
+      'Implementation-Title': 'java-anvil',
+      'Implementation-Version': project.version,
+      // Ignored by the JDK now that the jar carries a real module-info.class naming the
+      // same module. Kept because a consumer reading the manifest still sees the name.
+      'Automatic-Module-Name': 'com.useanvil.anvil',
+    )
+  }
+}
+
+// Mirrors the jar's layout, or a consumer on Java 11+ attaches sources and steps into the Java 8
+// Transports while HttpClientTransport is what runs. Flattening these in would not work anyway:
+// both source sets carry com/useanvil/anvil/Transports.java.
+tasks.named('sourcesJar') {
+  from(sourceSets.java11.allSource) {
+    into 'META-INF/versions/11'
+  }
+  from(sourceSets.moduleInfo.allSource) {
+    into 'META-INF/versions/11'
+  }
+}
+
+// The client reports its own version in the User-Agent header, and a jar is not
+// always on a readable classpath, so the version is compiled in.
+def generateVersionFile = tasks.register('generateVersionFile') {
+  def outputDir = layout.buildDirectory.dir('generated/sources/version/java/main')
+  def versionValue = project.version.toString()
+  inputs.property('version', versionValue)
+  outputs.dir(outputDir)
+  doLast {
+    def file = outputDir.get().file('com/useanvil/anvil/Version.java').asFile
+    file.parentFile.mkdirs()
+    file.text = """\
+package com.useanvil.anvil;
+
+/** The version of this library, stamped in by the build from gradle.properties. */
+public final class Version {
+
+  /** The version of this library, e.g. {@code 0.1.0}. */
+  public static final String VERSION = "${versionValue}";
+
+  private Version() {
+  }
+}
+"""
+  }
+}
+
+sourceSets.main.java.srcDir generateVersionFile
+
+checkstyle {
+  toolVersion = '14.5.0'
+  configFile = file('config/checkstyle/checkstyle.xml')
+  maxWarnings = 0
+}
+
+// Generated sources and the examples follow the API's names and a reader's
+// layout, not the house style the library is held to.
+tasks.named('checkstyleMain') {
+  exclude '**/generated/**'
+  exclude 'com/useanvil/anvil/Version.java'
+}
+tasks.named('checkstyleExamples') { enabled = false }
+
+tasks.named('test', Test) {
+  useJUnitPlatform()
+  // Against the JAR, not sourceSets.main.output: META-INF/versions means nothing outside a jar.
+  dependsOn tasks.named('jar')
+  classpath = sourceSets.test.runtimeClasspath - sourceSets.main.output + files(tasks.named('jar'))
+  // Gradle runs on 17 or newer now, so the JDK under test is chosen rather than
+  // inherited. `./gradlew build` runs the suite on the floor; CI also passes
+  // -PtestJava=17, 21 and 25.
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = testJava.map { JavaLanguageVersion.of(it) }
+  }
+  // CONTRIBUTING tells contributors to export ANVIL_API_KEY for the test client, and the
+  // suite asserts the builder refuses when no credential is set anywhere. Blank it here so
+  // a developer's own environment cannot fail the build.
+  environment 'ANVIL_API_KEY', ''
+  testLogging {
+    events 'failed'
+    exceptionFormat = 'full'
+  }
+  finalizedBy tasks.named('jacocoTestReport')
+}
+
+jacoco {
+  toolVersion = '0.8.16'
+}
+
+tasks.named('jacocoTestReport') {
+  dependsOn tasks.named('test')
+  reports {
+    xml.required = true
+    html.required = true
+  }
+}
+
+// The generated types and the build-stamped version are the generator's and the build's output,
+// not code a test should be written against; they are exercised through the client.
+// The hand-written classes that live among the generated ones still count.
+def handWrittenAmongGenerated = [
+  'com/useanvil/anvil/types/AnvilObject*.class',
+  'com/useanvil/anvil/types/EtchPacket.class',
+  'com/useanvil/anvil/payloads/Payload*.class',
+]
+def generatedExcludes = [
+  'com/useanvil/anvil/types/**',
+  'com/useanvil/anvil/payloads/**',
+  'com/useanvil/anvil/graphql/Operations.class',
+  'com/useanvil/anvil/Version.class',
+]
+
+// The class names the multi-release jar carries twice, derived from the java11 sources so the
+// list cannot drift from whatever is actually overridden there.
+def versionedClassPatterns = sourceSets.java11.java.srcDirs.collectMany { dir ->
+  dir.exists()
+      ? project.fileTree(dir).matching { include '**/*.java' }.files.collect { file ->
+          dir.toPath().relativize(file.toPath()).toString().replace('.java', '*.class')
+        }
+      : []
+}
+
+def coveredClasses = files(providers.provider {
+  // On Java 11 and up the versioned bytecode is what executed, so that is the copy to analyse.
+  // On the Java 8 leg the base copy is the one that ran.
+  boolean versionedRan = testJava.get() >= 11
+  def base = sourceSets.main.output.classesDirs.collect {
+    fileTree(dir: it, exclude: generatedExcludes + (versionedRan ? versionedClassPatterns : []))
+  }
+  def handWritten = sourceSets.main.output.classesDirs.collect {
+    fileTree(dir: it, include: handWrittenAmongGenerated)
+  }
+  def versioned = versionedRan
+      ? sourceSets.java11.output.classesDirs.collect { fileTree(dir: it) }
+      : []
+  base + handWritten + versioned
+})
+
+// Same class model as the verification task below.
+tasks.named('jacocoTestReport') {
+  classDirectories.setFrom(coveredClasses)
+}
+
+tasks.named('jacocoTestCoverageVerification') {
+  dependsOn tasks.named('test')
+  classDirectories.setFrom(coveredClasses)
+  violationRules {
+    rule {
+      limit {
+        counter = 'LINE'
+        minimum = 0.90
+      }
+    }
+  }
+}
+
+tasks.named('check') {
+  dependsOn tasks.named('jacocoTestCoverageVerification')
+  dependsOn tasks.named('compileExamplesJava')
+  dependsOn tasks.named('compileTestClientJava')
+  dependsOn tasks.named('compileDumpOperationsJava')
+}
+
+// Prints the client's GraphQL operations as JSON, for dev/check-graphql.mjs to validate
+// against the API schema. --quiet, so the output is only the JSON.
+tasks.register('dumpOperations', JavaExec) {
+  group = 'verification'
+  description = "Prints the client's GraphQL operations as JSON"
+  classpath = sourceSets.dumpOperations.runtimeClasspath
+  mainClass = 'DumpOperations'
+}
+
+// `./gradlew example -Pname=Fill` runs one file in examples/ against a real environment.
+tasks.register('example', JavaExec) {
+  group = 'application'
+  description = 'Runs one of the examples: ./gradlew example -Pname=Fill'
+  // Against the jar, for the same reason the suite is: on the class directories every runtime
+  // gets the base transport, so this would exercise one no Java 11 consumer ever loads.
+  dependsOn tasks.named('jar')
+  classpath = sourceSets.examples.runtimeClasspath - sourceSets.main.output + files(tasks.named('jar'))
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = testJava.map { JavaLanguageVersion.of(it) }
+  }
+  mainClass = providers.gradleProperty('name').orElse('Fill')
+  environment System.getenv()
+  // Passing the whole environment through makes every variable in it a configuration
+  // cache input, so the entry would be discarded on nearly every run. This and
+  // `testClient` call a real API from a developer's shell and never run in CI, so
+  // they opt out rather than enumerate the variables they might need.
+  notCompatibleWithConfigurationCache('passes the developer environment through to a real API call')
+}
+
+// `./gradlew testClient` against a real environment. See CONTRIBUTING.md.
+tasks.register('testClient', JavaExec) {
+  group = 'verification'
+  description = 'Runs the integration test client against a real Anvil environment'
+  // Against the jar, so a live run exercises whichever transport the runtime actually picks.
+  // -PtestJava=8 runs it through HttpURLConnection, which is the only way to put a real API
+  // call through that transport.
+  dependsOn tasks.named('jar')
+  classpath = sourceSets.testClient.runtimeClasspath - sourceSets.main.output + files(tasks.named('jar'))
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = testJava.map { JavaLanguageVersion.of(it) }
+  }
+  mainClass = 'TestClient'
+  // Passed through so the client can be pointed at staging, local or production
+  environment System.getenv()
+  // Same reason as `example` above
+  notCompatibleWithConfigurationCache('passes the developer environment through to a real API call')
+}
+
+publishing {
+  publications {
+    maven(MavenPublication) {
+      artifactId = 'java-anvil'
+      from components.java
+      pom {
+        name = 'java-anvil'
+        description = project.description
+        url = 'https://github.com/anvilco/java-anvil'
+        licenses {
+          license {
+            name = 'MIT License'
+            url = 'https://github.com/anvilco/java-anvil/blob/main/LICENSE'
+            distribution = 'repo'
+          }
+        }
+        developers {
+          developer {
+            id = 'anvilco'
+            name = 'Anvil Foundry, Inc.'
+            email = 'support@useanvil.com'
+            organization = 'Anvil Foundry, Inc.'
+            organizationUrl = 'https://www.useanvil.com'
+          }
+        }
+        scm {
+          connection = 'scm:git:https://github.com/anvilco/java-anvil.git'
+          developerConnection = 'scm:git:ssh://git@github.com/anvilco/java-anvil.git'
+          url = 'https://github.com/anvilco/java-anvil'
+        }
+      }
+    }
+  }
+  repositories {
+    // Where a release stages its artifacts for the Central Portal bundle.
+    // package-ops uploads the bundle; this repo holds no credentials.
+    maven {
+      name = 'staging'
+      url = layout.buildDirectory.dir('staging-deploy')
+    }
+  }
+}
+
+// Maven Central requires a PGP signature on every file. The key only exists in
+// the release environment, so signing is off everywhere else and a local
+// `publishToMavenLocal` works with no key at all.
+signing {
+  def signingKey = providers.environmentVariable('MAVEN_GPG_PRIVATE_KEY').getOrNull()
+  def signingPassphrase = providers.environmentVariable('MAVEN_GPG_PASSPHRASE').getOrNull()
+  // Assignment, not `required { ... }`: the space-assignment form is deprecated and goes
+  // away in Gradle 10, and the closure bought nothing here since the key is read above.
+  required = signingKey != null
+  if (signingKey != null) {
+    useInMemoryPgpKeys(signingKey, signingPassphrase)
+    sign publishing.publications.maven
+  }
+}
