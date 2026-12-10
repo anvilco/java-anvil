@@ -48,7 +48,7 @@ dependencies {
   // No runtime dependencies on purpose: a client library that drags in a JSON
   // parser or an HTTP stack forces its version on every consumer. Requests go
   // through whichever Transport the runtime selects, JSON through Json.
-  testImplementation platform('org.junit:junit-bom:5.14.5')
+  testImplementation platform('org.junit:junit-bom:6.1.3')
   testImplementation 'org.junit.jupiter:junit-jupiter'
   testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.1'
   testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
