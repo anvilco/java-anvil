@@ -396,12 +396,15 @@ Use a key from your own organization.
   stacks this library ships: `java.net.http` on Java 11 and up, `HttpURLConnection` on Java 8.
   A header you add yourself through `RequestOptions` is **not** on that list and does follow the
   redirect, so put a secret of your own there only if the redirect target may see it.
-- **On Java 8 the client uses a different HTTP stack, and one method is unavailable.** The jar is
+- **On Java 8 the client uses a different HTTP stack, with two limits worth knowing.** The jar is
   multi-release: Java 11 and up load a transport built on `java.net.http`, Java 8 falls back to
-  `HttpURLConnection`. Everything this README documents behaves the same on both. The differences
-  are that Java 8 gets HTTP/1.1 rather than HTTP/2 and simpler connection reuse, and that
-  `requestRest` cannot send `PATCH` there, because `HttpURLConnection` has no way to; it throws
-  naming the fix rather than failing obscurely. No Anvil REST endpoint uses `PATCH`.
+  `HttpURLConnection`. Everything this README documents behaves the same on both, and Java 8 gets
+  HTTP/1.1 rather than HTTP/2 with simpler connection reuse. The two limits are that `requestRest`
+  cannot send `PATCH`, because `HttpURLConnection` has no way to, so it throws naming the fix
+  rather than failing obscurely (no Anvil REST endpoint uses `PATCH`); and that a redirect on a
+  request carrying a body is reported rather than followed, because the body has already been
+  streamed and cannot be replayed. Downloads still follow their redirect, having no body. Anvil
+  does not redirect the rest, and the client will not resend one on the chance that it might.
 - **Casts and welds have no wrapper methods.** python-anvil has `get_cast` and friends; here they
   go through `requestGraphQL`, which takes any operation the API defines (see
   `com.useanvil.anvil.graphql.Operations` for the full list).

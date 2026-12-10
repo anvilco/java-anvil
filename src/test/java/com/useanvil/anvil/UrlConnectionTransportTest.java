@@ -2,6 +2,7 @@ package com.useanvil.anvil;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -83,6 +84,37 @@ class UrlConnectionTransportTest {
 
       assertEquals(TransportException.Kind.CONNECT_TIMEOUT, thrown.kind(),
           "a connection that never established must be retryable, not a read timeout");
+    }
+  }
+
+  @Test
+  void refusesToFollowARedirectOnARequestWithABodyRatherThanResendingIt() throws Exception {
+    try (MockApi api = new MockApi(); Transport transport = new UrlConnectionTransport(SHORT)) {
+      api.enqueue(new MockResponse().setResponseCode(302)
+          .setHeader("Location", api.baseUrl() + "/moved"));
+
+      TransportException thrown = assertThrows(TransportException.class, () ->
+          transport.send("POST", URI.create(api.baseUrl() + "/x"),
+              Collections.emptyMap(), BodySource.ofString("{\"a\":1}"), SHORT));
+
+      assertEquals(TransportException.Kind.NOT_RETRYABLE, thrown.kind(),
+          "a redirect that cannot be followed must not be retried as an IO failure");
+      assertEquals(1, api.server().getRequestCount(), "the body must not go out a second time");
+    }
+  }
+
+  @Test
+  void treatsASubMillisecondTimeoutAsAlmostNoWaitRatherThanNoLimit() throws Exception {
+    try (MockApi api = new MockApi(); Transport transport = new UrlConnectionTransport(SHORT)) {
+      // setReadTimeout(0) means no limit, so rounding a real wait down to 0 would wait forever.
+      api.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
+
+      TransportException thrown = assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+          assertThrows(TransportException.class, () ->
+              transport.send("POST", URI.create(api.baseUrl() + "/x"),
+                  Collections.emptyMap(), BodySource.ofString("{}"), Duration.ofNanos(500_000))));
+
+      assertEquals(TransportException.Kind.READ_TIMEOUT, thrown.kind());
     }
   }
 

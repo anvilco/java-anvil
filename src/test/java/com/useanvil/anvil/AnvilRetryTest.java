@@ -3,6 +3,7 @@ package com.useanvil.anvil;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.useanvil.anvil.errors.AnvilConnectionException;
@@ -10,11 +11,13 @@ import com.useanvil.anvil.errors.AnvilRateLimitException;
 import com.useanvil.anvil.errors.AnvilRequestException;
 import com.useanvil.anvil.errors.AnvilTimeoutException;
 import com.useanvil.anvil.payloads.FillPdfRequest;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.SocketPolicy;
@@ -23,6 +26,32 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class AnvilRetryTest {
+
+  @Test
+  void givesTheRateLimitPermitBackWhenTheTransportFailsInSomeOtherWay() throws Exception {
+    // Standing in for PATCH on Java 8, which requestRest documents as this exception, so a
+    // caller catching it and carrying on is expected rather than exotic.
+    Transport throwing = new Transport() {
+      @Override
+      public TransportResponse send(
+          String method, URI uri, Map<String, String> headers, BodySource body, Duration timeout) {
+        throw new IllegalArgumentException("PATCH is not available on Java 8");
+      }
+
+      @Override
+      public void close() {
+      }
+    };
+
+    try (MockApi api = new MockApi();
+        Anvil anvil = api.clientBuilder().transport(throwing).build()) {
+      assertThrows(IllegalArgumentException.class, () -> anvil.requestRest("PATCH", "/x"));
+
+      assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+          assertThrows(IllegalArgumentException.class, () -> anvil.requestRest("PATCH", "/x")),
+          "a second request must not park on the permit and gate the failed one never released");
+    }
+  }
 
   private static final byte[] PDF = "%PDF-1.4 fake".getBytes(StandardCharsets.UTF_8);
 
@@ -90,10 +119,14 @@ class AnvilRetryTest {
   void givesUpOnA500OnceTheRetriesAreUsed() throws Exception {
     try (MockApi api = new MockApi()) {
       for (int i = 0; i < 3; i++) {
-        api.enqueueError(500, MockApi.JSON_CONTENT_TYPE, "{\"message\":\"Boom\"}");
+        // Retry-After 0 on each, so this does not spend the real backoff
+        api.enqueue(new MockResponse()
+            .setResponseCode(500)
+            .setHeader("Content-Type", MockApi.JSON_CONTENT_TYPE)
+            .setHeader("Retry-After", "0")
+            .setBody("{\"message\":\"Boom\"}"));
       }
 
-      // Retry-After 0 on each, so this does not spend the real backoff
       AnvilRequestException thrown = assertThrows(
           AnvilRequestException.class,
           () -> api.clientBuilder().maxRetries(2).build().fillPdf("tmpl123", new FillPdfRequest()));

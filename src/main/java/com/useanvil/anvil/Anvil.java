@@ -790,16 +790,20 @@ public final class Anvil implements AutoCloseable {
         if (e.kind() == TransportException.Kind.READ_TIMEOUT) {
           // Never retried: the API may already have filled the PDF or sent the packet
           throw new AnvilTimeoutException(
-              method + " " + uri + " timed out after " + requestTimeout.toMillis() + "ms. The request "
+              method + " " + uri + " timed out" + limit("after", requestTimeout) + ". The request "
                   + "may still have been acted on, so it is not retried.",
               e);
         }
+        if (e.kind() == TransportException.Kind.NOT_RETRYABLE) {
+          throw new AnvilConnectionException(method + " " + uri + " failed: " + e.getMessage(), e);
+        }
         if (attempt >= maxRetries) {
           // A connect timeout never reached the API, so it is reported as a connection failure
-          // rather than a timeout, which is what makes it retryable above.
+          // rather than a timeout, which is what makes it retryable above. The deadline it blew
+          // is the builder's, fixed when the transport was built, not this request's.
           throw e.kind() == TransportException.Kind.CONNECT_TIMEOUT
               ? new AnvilConnectionException(
-                  method + " " + uri + " could not connect within " + requestTimeout.toMillis() + "ms", e)
+                  method + " " + uri + " could not connect" + limit("within", timeout), e)
               : new AnvilConnectionException(method + " " + uri + " failed: " + e.getMessage(), e);
         }
         sleep(backoffMs(attempt++, null));
@@ -807,6 +811,12 @@ public final class Anvil implements AutoCloseable {
         failed();
         Thread.currentThread().interrupt();
         throw new AnvilException("Interrupted while sending " + method + " " + uri, e);
+      } catch (RuntimeException | Error e) {
+        // Every exit from here has to release the permit and the gate. A transport can fail in
+        // ways the policy above does not name, and the limiter is shared, so one that escapes
+        // without releasing them parks every later request in the process.
+        failed();
+        throw e;
       }
     }
   }
@@ -945,6 +955,11 @@ public final class Anvil implements AutoCloseable {
     } catch (IOException e) {
       // A body that cannot be read is not holding a connection either
     }
+  }
+
+  // Either timeout may be null, meaning wait forever, so neither message can assume a number.
+  private static String limit(String preposition, Duration duration) {
+    return duration == null ? "" : " " + preposition + " " + duration.toMillis() + "ms";
   }
 
   private static long backoffMs(int attempt, String retryAfter) {

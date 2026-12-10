@@ -164,6 +164,18 @@ tasks.named('jar') {
   }
 }
 
+// Mirrors the jar's layout, or a consumer on Java 11+ attaches sources and steps into the Java 8
+// Transports while HttpClientTransport is what runs. Flattening these in would not work anyway:
+// both source sets carry com/useanvil/anvil/Transports.java.
+tasks.named('sourcesJar') {
+  from(sourceSets.java11.allSource) {
+    into 'META-INF/versions/11'
+  }
+  from(sourceSets.moduleInfo.allSource) {
+    into 'META-INF/versions/11'
+  }
+}
+
 // The client reports its own version in the User-Agent header, and a jar is not
 // always on a readable classpath, so the version is compiled in.
 def generateVersionFile = tasks.register('generateVersionFile') {

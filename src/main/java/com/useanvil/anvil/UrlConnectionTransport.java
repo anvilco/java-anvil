@@ -3,6 +3,7 @@ package com.useanvil.anvil;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpRetryException;
 import java.net.HttpURLConnection;
 import java.net.ProtocolException;
 import java.net.SocketTimeoutException;
@@ -18,11 +19,13 @@ import java.util.Map;
  * newer actually load, out of {@code META-INF/versions/11}. This one exists so the library still
  * works below that.
  *
- * <p>Two differences from the Java 11 transport are worth knowing. {@code HttpURLConnection}
+ * <p>Three differences from the Java 11 transport are worth knowing. {@code HttpURLConnection}
  * cannot send {@code PATCH} at all, so {@link Anvil#requestRest} refuses it here rather than
- * failing obscurely; no Anvil REST endpoint uses it. And it reports a connect timeout and a read
+ * failing obscurely; no Anvil REST endpoint uses it. It reports a connect timeout and a read
  * timeout with the same exception, so the connection is opened in its own step to tell them
- * apart, which the retry policy depends on.
+ * apart, which the retry policy depends on. And it will not follow a redirect on a request that
+ * has a body, because the body is streamed and cannot be replayed; that is reported rather than
+ * retried, so a POST the API has already seen is never sent twice.
  */
 final class UrlConnectionTransport implements Transport {
 
@@ -94,6 +97,13 @@ final class UrlConnectionTransport implements Transport {
           status,
           connection.getHeaderFields(),
           stream == null ? new java.io.ByteArrayInputStream(new byte[0]) : stream);
+    } catch (HttpRetryException e) {
+      // This is an IOException, and taking it as one would retry a request the API has read.
+      throw new TransportException(
+          TransportException.Kind.NOT_RETRYABLE,
+          e.getMessage() + ". A redirect on a request with a body cannot be followed on Java 8; "
+              + "run on Java 11 or newer, or point the client at the address it redirects to.",
+          e);
     } catch (SocketTimeoutException e) {
       // The request went out, so the API may already have acted on it.
       throw new TransportException(TransportException.Kind.READ_TIMEOUT, e.getMessage(), e);
@@ -112,13 +122,14 @@ final class UrlConnectionTransport implements Transport {
     }
   }
 
-  // setConnectTimeout and setReadTimeout take an int, and 0 means no limit.
+  // setConnectTimeout and setReadTimeout take an int, where 0 means no limit. Only a null
+  // duration means that here: a sub-millisecond wait clamps to 1ms rather than becoming forever.
   private static int millis(Duration duration) {
     if (duration == null) {
       return 0;
     }
     long ms = duration.toMillis();
-    return ms > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) Math.max(ms, 0);
+    return ms > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) Math.max(ms, 1);
   }
 
   @Override
