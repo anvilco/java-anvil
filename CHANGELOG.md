@@ -35,3 +35,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `onRateLimited`, called when the API rate limits a request and the client retries it.
 - Response queries take their braces or leave them off.
 - No runtime dependencies.
+- Sync the generated API types with the production API.
+

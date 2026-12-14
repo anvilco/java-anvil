@@ -10,7 +10,7 @@
     "check:docs": "node check-docs.mjs"
   },
   "dependencies": {
-    "@anvilco/types": "1.1.0",
+    "@anvilco/types": "1.3.0",
     "graphql": "^17.0.2"
   }
 }
