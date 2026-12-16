@@ -105,10 +105,10 @@ runner without Maven fails instead of quietly losing the coverage.
 ## test-client
 
 `test-client/TestClient.java` runs every method against a real Anvil environment and prints
-`PASS`, `FAIL` or `SKIP` per check. It defaults to staging.
+`PASS`, `FAIL` or `SKIP` per check. Point it at an environment with `ANVIL_BASE_URL`.
 
 ```sh
-ANVIL_API_KEY=<your staging API key> ./gradlew testClient
+ANVIL_API_KEY=<an API key for that environment> ./gradlew testClient
 ```
 
 It runs against the built jar, so it loads whichever transport the JDK running it would really
@@ -146,40 +146,19 @@ answer 429. It sees them through `onRateLimited`.
 ### Checking Bearer auth
 
 The `Bearer auth` check SKIPs unless `ANVIL_ACCESS_TOKEN` holds an OAuth access token for the
-same environment. It is the one check an API key cannot cover, and the one place this client
-differs from node-anvil: Anvil's access tokens are JWTs, which go over as `Bearer <token>`
-unencoded, where node-anvil base64s them.
+environment you are testing against. It is the one check an API key cannot cover, and the one
+place this client differs from node-anvil: Anvil's access tokens are JWTs, which go over as
+`Bearer <token>` unencoded, where node-anvil base64s them.
 
-Against **staging or production**, make an OAuth app under Org Settings > OAuth, run the
-authorization code flow, and export the access token it returns:
+Create an OAuth app in your organization's settings and run the authorization code flow to get
+a token, then:
 
 ```sh
 ANVIL_API_KEY=<key> ANVIL_ACCESS_TOKEN=<access token> ./gradlew testClient
 ```
 
-Against a **local Anvil**, in the anvil repo:
-
-```sh
-volta run yarn dc:run yarn knex seed:run --specific=6-oauth-client-app.js   # once
-volta run yarn oauth:create                                                 # prints authCode and client_id
-```
-
-Then exchange the auth code, because the `accessToken` that `oauth:create` prints does **not**
-work. `scripts/oauth/create.js` mints it without the `audience` option, so the API answers
-`401: Token audience mismatch`. The token from the exchange carries the right `aud`:
-
-```sh
-curl -sX POST http://localhost:3000/oauth/token -H 'content-type: application/json' \
-  -d '{"grant_type":"authorization_code","code":"<authCode>","client_id":"<client_id>",
-       "client_secret":"<from client_app.client_secret>","redirect_uri":"http://localhost:3000/"}'
-```
-
-```sh
-ANVIL_API_KEY=<local key> ANVIL_ACCESS_TOKEN=<access token> \
-  ANVIL_BASE_URL=http://localhost:3000 ./gradlew testClient
-```
-
-A run with a token reports `24 passed, 0 failed, 0 skipped`.
+With a token, `Bearer auth` reports PASS rather than SKIP. The rest of the tally depends on
+what your organization holds.
 
 ## Types
 
@@ -279,10 +258,8 @@ added later asks rather than inherits. Checkouts in CI pass `persist-credentials
 in CI pushes, so the token has no reason to sit in `.git/config` where a later step or a
 dependency's build script could read it.
 
-CodeQL scans the hand-written Java and the workflow files, and its job skips while this
-repository is private. Its first run analysed both and then failed on the upload with
-`Code Security must be enabled for this repository to use code scanning`; the repository
-reports `code_security: disabled`. The skip ends by itself once the repository is public.
+CodeQL scans the hand-written Java and the workflow files. Its job is guarded to skip on a
+private repository, where code scanning needs Advanced Security to accept the upload.
 
 Security reports go through [SECURITY.md](SECURITY.md), not a public issue.
 
@@ -321,18 +298,7 @@ people adding the dependency.
 
 Releases are cut from [package-ops](https://github.com/anvilco/package-ops), not from here, the
 same way python-anvil, dotnet-anvil and ruby-anvil are. This repo holds no publishing secret and
-no publish workflow, and nothing publishes on merge.
+no publish workflow, and nothing publishes on merge: a merged change ships in the next release
+an Anvil maintainer cuts.
 
-To release: make sure the changes are noted under `## [Unreleased]`, then in package-ops run
-Actions > Release > Run workflow, picking `anvilco/java-anvil` and the increment, with `dry_run`
-on first. It runs the linter and the tests, bumps the version, renames the changelog section,
-commits, tags `v<version>`, creates the GitHub release and publishes to Maven Central.
-
-The release config is `repos/java-anvil/release.js` in package-ops, and the notes beside it cover
-what is specific to this repo.
-
-Maven Central differs from the other registries in two ways worth knowing. It has no OIDC trusted
-publishing, so the release holds a Central Portal user token and a GPG key as secrets rather than
-minting a short-lived credential. And it publishes under a verified **namespace** rather than a
-package name, so `com.useanvil` is claimed once and every artifact under it follows; there is no
-first-publish wall for a new artifact id.
+Note the change under `## [Unreleased]` in the changelog so it is in those notes.
