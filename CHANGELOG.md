@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Signed with the key that can sign. 0.1.0's `.asc` files were made by the key's encryption
+  subkey, which gpg will not verify: it looks for a signing-capable key with that id and finds
+  none. Anyone verifying 0.1.0 saw `Can't check signature: No public key` even with the right
+  public key. The library itself is unchanged between the two.
+
 ## [v0.1.0] - 2026-12-16
 
 - The first release of java-anvil: a Java client for the Anvil API.
