@@ -415,11 +415,17 @@ publishing {
 signing {
   def signingKey = providers.environmentVariable('MAVEN_GPG_PRIVATE_KEY').getOrNull()
   def signingPassphrase = providers.environmentVariable('MAVEN_GPG_PASSPHRASE').getOrNull()
+  def signingKeyId = providers.environmentVariable('MAVEN_GPG_KEY_ID').getOrNull()
   // Assignment, not `required { ... }`: the space-assignment form is deprecated and goes
   // away in Gradle 10, and the closure bought nothing here since the key is read above.
   required = signingKey != null
   if (signingKey != null) {
-    useInMemoryPgpKeys(signingKey, signingPassphrase)
+    // The id is the SHORT form, as in ED8CB5FB; the plugin refuses a 16-character one.
+    if (signingKeyId != null) {
+      useInMemoryPgpKeys(signingKeyId, signingKey, signingPassphrase)
+    } else {
+      useInMemoryPgpKeys(signingKey, signingPassphrase)
+    }
     sign publishing.publications.maven
   }
 }
