@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.0] - 2026-12-16
+
 - The first release of java-anvil: a Java client for the Anvil API.
 - Fill PDF templates, generate PDFs from HTML or Markdown, and download document groups.
 - Create and fetch Etch e-sign packets, generate signing URLs, submit to Workflow webforms and
@@ -35,3 +37,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `onRateLimited`, called when the API rate limits a request and the client retries it.
 - Response queries take their braces or leave them off.
 - No runtime dependencies.
+- Sync the generated API types with the production API.
+
