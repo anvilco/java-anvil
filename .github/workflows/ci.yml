@@ -56,7 +56,7 @@ jobs:
       - run: echo "JDK21=$JAVA_HOME" >> "$GITHUB_ENV"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Prints every toolchain Gradle found and how. The only cheap way to catch a
       # name in fromEnv that resolved to nothing, which would otherwise surface as
@@ -101,7 +101,7 @@ jobs:
           java-version-file: .java-version
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Regenerates from the pinned @anvilco/types and fails on any difference,
       # so a hand edit to a generated file cannot merge, and neither can a bump
@@ -143,7 +143,7 @@ jobs:
           java-version-file: .java-version
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Publishes to a scratch repository and builds an app against it with both
       # Gradle and Maven, so what gets published is exercised rather than just the
@@ -179,7 +179,7 @@ jobs:
           java-version-file: .java-version
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # package-ops refuses a release whose lint and tests changed a tracked
       # file, so the same thing is checked here, where it is cheap to fix.
