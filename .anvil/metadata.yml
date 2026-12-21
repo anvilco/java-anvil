@@ -1,11 +1,8 @@
 # Read by the marketing site at build time, which sources every SDK's state
 # from its own repo. See marketing-site's doc/sdk-languages.md.
 
-# Not live on the site until java-anvil is on Maven Central: a public repo
-# counts as live on its own, so remove this line once 0.1.0 is published.
-supported: false
 packageManagerInstall:
-  - implementation 'com.useanvil:java-anvil:0.1.0'
+  - implementation 'com.useanvil:java-anvil:0.1.1'
 requirements: Java 8 or later
 languages:
   - key: java

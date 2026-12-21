@@ -7,6 +7,11 @@ updates:
     groups:
       gradle:
         patterns: ["*"]
+    ignore:
+      # JUnit 6 is Java 17 bytecode and this client compiles for Java 8, so every leg fails.
+      # 5.14.x is the ceiling until the floor moves. Minors and patches still come through.
+      - dependency-name: "org.junit:junit-bom"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /dev
     schedule:

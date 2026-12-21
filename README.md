@@ -28,13 +28,13 @@ Requires Java 8 or later. No runtime dependencies.
 Gradle:
 
 ```groovy
-implementation 'com.useanvil:java-anvil:0.1.0'
+implementation 'com.useanvil:java-anvil:0.1.1'
 ```
 
 Gradle (Kotlin DSL):
 
 ```kotlin
-implementation("com.useanvil:java-anvil:0.1.0")
+implementation("com.useanvil:java-anvil:0.1.1")
 ```
 
 Maven:
@@ -43,7 +43,7 @@ Maven:
 <dependency>
   <groupId>com.useanvil</groupId>
   <artifactId>java-anvil</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
 </dependency>
 ```
 
