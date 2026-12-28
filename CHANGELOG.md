@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Sync the generated API types with the production API.
+
 ## [v0.1.1] - 2026-12-18
 
 - Signed with the key that can sign. 0.1.0's `.asc` files were made by the key's encryption
