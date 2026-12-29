@@ -258,8 +258,9 @@ added later asks rather than inherits. Checkouts in CI pass `persist-credentials
 in CI pushes, so the token has no reason to sit in `.git/config` where a later step or a
 dependency's build script could read it.
 
-CodeQL scans the hand-written Java and the workflow files. Its job is guarded to skip on a
-private repository, where code scanning needs Advanced Security to accept the upload.
+CodeQL scans this repository through GitHub's default setup, configured in Settings rather than
+by a workflow here, so there is nothing to keep in step. It covers the Java, the workflow files
+and the scripts under `dev/`.
 
 Security reports go through [SECURITY.md](SECURITY.md), not a public issue.
 
